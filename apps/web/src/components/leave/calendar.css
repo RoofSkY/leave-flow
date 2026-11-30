@@ -416,23 +416,40 @@
   font-size: 14px;
 }
 /* 소속·구분·직원 제목: 마우스를 올리면 앞(들여쓴 자리)에 접기 화살표, 접힌 동안은 늘 보임 */
+.cal-filter-title-row {
+  display: flex;
+  align-items: center;
+  height: 26px;
+  margin: 0 -6px 0 -18px;
+  padding-right: 2px;
+  border-radius: var(--radius-sm);
+}
+.cal-filter-title-row:hover {
+  background: var(--bg-hover);
+}
 .cal-filter-title {
+  flex: 1;
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 26px;
-  margin: 0 -6px 0 -18px;
+  height: 100%;
+  min-width: 0;
   padding: 0 6px 0 4px;
   border: 0;
-  border-radius: var(--radius-sm);
   background: none;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
-.cal-filter-title:hover {
-  background: var(--bg-hover);
+/* 묶음 전체 눈: 마우스를 올렸을 때, 묶음을 모두 껐을 때만 */
+.cal-filter-title-row:hover .cal-filter-eye,
+.cal-filter-title-row:focus-within .cal-filter-eye,
+.cal-filter-title-row.is-off .cal-filter-eye {
+  visibility: visible;
+}
+.cal-filter-title-row.is-off .field-label {
+  color: var(--text-faint);
 }
 .cal-filter-title .field-label {
   margin: 0;
@@ -445,10 +462,10 @@
   color: var(--text-muted);
 }
 /* 소속·구분·직원 제목 아래 항목은 한 칸 들여씀 */
-.cal-filter-title ~ .cal-filter-row {
+.cal-filter-title-row ~ .cal-filter-row {
   margin-left: 6px;
 }
-.cal-filter-title ~ .field-hint {
+.cal-filter-title-row ~ .field-hint {
   padding-left: 12px;
 }
 .cal-filter-row:hover,

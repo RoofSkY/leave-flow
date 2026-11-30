@@ -120,8 +120,23 @@ function FilterRow({
 /** 묶음별 접힘 상태 (앱 메모리: 출력 화면 등에 갔다가 돌아와도 유지, 새로고침하면 처음처럼 모두 접힘) */
 const collapsedMemo = new Map<string, boolean>();
 
-/** 소속·구분·직원·휴가 종류 묶음 (처음엔 접힘). 제목 앞 화살표로 접힘(›)·펼침(∨) 표시 */
-function Group({ title, empty, children }: { title: string; empty: string; children: ReactNode[] }) {
+/**
+ * 소속·구분·직원·휴가 종류 묶음 (처음엔 접힘). 제목 앞 화살표로 접힘(›)·펼침(∨) 표시.
+ * 제목 오른쪽 눈: 하나라도 켜져 있으면 묶음 전체 끄기, 모두 꺼져 있으면 전체 켜기
+ */
+function Group({
+  title,
+  empty,
+  allHidden,
+  onAllShownChange,
+  children,
+}: {
+  title: string;
+  empty: string;
+  allHidden: boolean;
+  onAllShownChange: (shown: boolean) => void;
+  children: ReactNode[];
+}) {
   const [collapsed, setCollapsedState] = useState(() => collapsedMemo.get(title) ?? true);
   const setCollapsed = (update: (v: boolean) => boolean) =>
     setCollapsedState((v) => {
@@ -131,18 +146,31 @@ function Group({ title, empty, children }: { title: string; empty: string; child
     });
   return (
     <div className={["cal-filter-group", collapsed && "is-collapsed"].filter(Boolean).join(" ")}>
-      <button
-        type="button"
-        className="cal-filter-title"
-        aria-expanded={!collapsed}
-        title={collapsed ? "펼치기" : "접기"}
-        onClick={() => setCollapsed((v) => !v)}
-      >
-        <span className="cal-filter-fold">
-          <ChevronIcon dir={collapsed ? "right" : "down"} size={12} />
-        </span>
-        <span className="field-label">{title}</span>
-      </button>
+      <div className={["cal-filter-title-row", allHidden && children.length > 0 && "is-off"].filter(Boolean).join(" ")}>
+        <button
+          type="button"
+          className="cal-filter-title"
+          aria-expanded={!collapsed}
+          title={collapsed ? "펼치기" : "접기"}
+          onClick={() => setCollapsed((v) => !v)}
+        >
+          <span className="cal-filter-fold">
+            <ChevronIcon dir={collapsed ? "right" : "down"} size={12} />
+          </span>
+          <span className="field-label">{title}</span>
+        </button>
+        {children.length > 0 && (
+          <button
+            type="button"
+            className="cal-filter-eye"
+            title={allHidden ? `${title} 모두 보이기` : `${title} 모두 숨기기`}
+            aria-label={allHidden ? `${title} 모두 보이기` : `${title} 모두 숨기기`}
+            onClick={() => onAllShownChange(allHidden)}
+          >
+            <EyeIcon off={allHidden} />
+          </button>
+        )}
+      </div>
       {!collapsed && (children.length ? children : <span className="field-hint">{empty}</span>)}
     </div>
   );
@@ -175,6 +203,12 @@ export function CalendarFilterPanel({
   const pending = departmentsQ.isPending || categoriesQ.isPending || employeesQ.isPending || leaveTypesQ.isPending;
   const anyHidden =
     hidden.departments.length + hidden.categories.length + hidden.employeeIds.length + hidden.leaveTypeIds.length > 0;
+  const departmentNames = (departmentsQ.data ?? []).map((d) => d.name);
+  const categoryNames = (categoriesQ.data ?? []).map((c) => c.name);
+  const employeeIds = (employeesQ.data ?? []).map((e) => e.id);
+  const leaveTypeIds = (leaveTypesQ.data ?? []).map((t) => t.id);
+  /** 묶음 전체 켜기·끄기용: 목록이 모두 숨김에 들어 있나 */
+  const allIn = <T,>(all: readonly T[], hiddenList: readonly T[]) => all.every((v) => hiddenList.includes(v));
   const openProps = (item: FilterItem) => {
     const open = sameItem(openItem, item);
     return { open, onOpen: () => onOpenItem(open ? null : item) };
@@ -195,7 +229,12 @@ export function CalendarFilterPanel({
         <Spinner />
       ) : (
         <>
-          <Group title="소속" empty="등록된 소속이 없습니다.">
+          <Group
+            title="소속"
+            empty="등록된 소속이 없습니다."
+            allHidden={allIn(departmentNames, hidden.departments)}
+            onAllShownChange={(shown) => onChange({ ...hidden, departments: shown ? [] : departmentNames })}
+          >
             {(departmentsQ.data ?? []).map(({ name }) => (
               <FilterRow
                 key={name}
@@ -207,7 +246,12 @@ export function CalendarFilterPanel({
               />
             ))}
           </Group>
-          <Group title="구분" empty="등록된 구분이 없습니다.">
+          <Group
+            title="구분"
+            empty="등록된 구분이 없습니다."
+            allHidden={allIn(categoryNames, hidden.categories)}
+            onAllShownChange={(shown) => onChange({ ...hidden, categories: shown ? [] : categoryNames })}
+          >
             {(categoriesQ.data ?? []).map(({ name }) => (
               <FilterRow
                 key={name}
@@ -219,7 +263,12 @@ export function CalendarFilterPanel({
               />
             ))}
           </Group>
-          <Group title="직원" empty="등록된 직원이 없습니다.">
+          <Group
+            title="직원"
+            empty="등록된 직원이 없습니다."
+            allHidden={allIn(employeeIds, hidden.employeeIds)}
+            onAllShownChange={(shown) => onChange({ ...hidden, employeeIds: shown ? [] : employeeIds })}
+          >
             {(employeesQ.data ?? []).map((e) => {
               const shown = !hidden.employeeIds.includes(e.id);
               return (
@@ -237,7 +286,12 @@ export function CalendarFilterPanel({
               );
             })}
           </Group>
-          <Group title="휴가 종류" empty="등록된 휴가 종류가 없습니다.">
+          <Group
+            title="휴가 종류"
+            empty="등록된 휴가 종류가 없습니다."
+            allHidden={allIn(leaveTypeIds, hidden.leaveTypeIds)}
+            onAllShownChange={(shown) => onChange({ ...hidden, leaveTypeIds: shown ? [] : leaveTypeIds })}
+          >
             {(leaveTypesQ.data ?? []).map((t) => (
               <FilterRow
                 key={t.id}
