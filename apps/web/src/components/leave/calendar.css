@@ -793,3 +793,54 @@
     margin: -6px -6px -16px 0;
   }
 }
+
+/* 원하는 날짜로 이동 (.) */
+.lf-jump-overlay {
+  padding-top: 22vh;
+}
+.lf-jump {
+  width: 100%;
+  max-width: 680px;
+  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-lg);
+}
+.lf-jump-label {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.lf-jump-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  color: var(--text-muted);
+}
+.lf-jump-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 16px;
+}
+.lf-jump-input:focus-visible {
+  outline: none;
+}
+.lf-jump-input::placeholder {
+  color: var(--text-faint);
+}
+.lf-jump-hint {
+  margin: 8px 0 0 26px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.lf-jump-hint.is-error {
+  color: var(--danger);
+}

@@ -107,6 +107,7 @@ export function CalendarPage() {
         hidden={hidden}
         focus={focus}
         onFocusClear={onFocusClear}
+        onJump={(date) => setFocus({ date, seq: ++focusSeq.current })}
         onMonthChange={setViewMonth}
         onCreate={onCreate}
         onOpenRequest={onOpenRequest}

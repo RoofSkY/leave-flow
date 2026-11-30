@@ -30,6 +30,7 @@ import { useEmployees, useHolidays } from "../../lib/queries.ts";
 import { monthGridStart, shiftMonth } from "../form/DatePicker.tsx";
 import { isShown, type CalendarHidden } from "./CalendarFilter.tsx";
 import { ChevronIcon } from "../ui/icons.tsx";
+import { DateJumpDialog } from "./DateJumpDialog.tsx";
 import { shortRange, tint, useCalendarEvents } from "./leaveQueries.ts";
 import "./calendar.css";
 
@@ -65,6 +66,7 @@ const SHORTCUTS = [
   { code: "KeyW", key: "W", label: "주 보기" },
   { code: "KeyM", key: "M", label: "월 보기" },
   { code: "KeyT", key: "T", label: "오늘" },
+  { code: "Period", key: ".", label: "원하는 날짜로 이동" },
 ] as const;
 
 type HolidayMap = Map<string, { name: string; kind: HolidayKind }[]>;
@@ -222,6 +224,7 @@ export function LeaveCalendar({
   hidden,
   focus,
   onFocusClear,
+  onJump,
   onMonthChange,
   onCreate,
   onOpenRequest,
@@ -236,6 +239,8 @@ export function LeaveCalendar({
   focus: CalendarFocus | null;
   /** [오늘]을 누르면 강조를 지움 */
   onFocusClear: () => void;
+  /** 날짜로 이동(.) 창에서 고른 날짜 */
+  onJump: (date: string) => void;
   /** 제목의 달이 바뀔 때 ("YYYY-MM") */
   onMonthChange: (month: string) => void;
   onCreate: (prefill: EditorPrefill) => void;
@@ -375,8 +380,14 @@ export function LeaveCalendar({
   const pickClass = (date: string) => (date !== picked?.date ? null : picked.fading ? "lf-unpicking" : "lf-picked");
 
   // 단축키: 창(휴가원 작성·상세)이 열려 있거나 글을 쓰는 중에는 받지 않음
+  const [jumpOpen, setJumpOpen] = useState(false);
   const keyActions = useRef<Record<string, () => void>>({});
-  keyActions.current = { KeyW: () => switchView(WEEK_VIEW), KeyM: () => switchView(MONTH_VIEW), KeyT: goToday };
+  keyActions.current = {
+    KeyW: () => switchView(WEEK_VIEW),
+    KeyM: () => switchView(MONTH_VIEW),
+    KeyT: goToday,
+    Period: () => setJumpOpen(true),
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
@@ -615,6 +626,15 @@ export function LeaveCalendar({
           nowIndicator
         />
       </div>
+      {jumpOpen && (
+        <DateJumpDialog
+          onClose={() => setJumpOpen(false)}
+          onJump={(date) => {
+            setJumpOpen(false);
+            onJump(date);
+          }}
+        />
+      )}
     </div>
   );
 }
