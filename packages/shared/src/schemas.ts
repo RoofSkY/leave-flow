@@ -107,8 +107,12 @@ export const leaveTypeInput = z
     expireDay: optionalInt,
     /** 부여 후 기간 소멸: 부여일부터 쓸 수 있는 개월 수 (1~120) */
     validMonths: optionalInt,
-    /** 소진: 잔여가 0 이하인 직원의 휴가원 작성 목록·휴가원 양식에서 숨김 (생략하면 숨김) */
+    /** 남은 양이 없으면 숨김: 잔여가 0 이하인 직원의 휴가원 작성 목록·휴가원 양식에서 숨김 (차감하는 종류만, 생략하면 소진만 숨김) */
     hideWhenEmpty: z.boolean().optional(),
+    /** 특정 날짜 후 숨김: 휴가 날짜가 이 날보다 뒤면 숨김. null(또는 생략) = 숨기지 않음 */
+    hideAfterDate: dateString.nullish(),
+    /** 첫 부여 후 기간 숨김: 처음 부여받은 날부터 이 개월 수(1~120)가 지나면 숨김. null(또는 생략) = 숨기지 않음 */
+    hideAfterMonths: optionalInt,
     /** 적용 대상 (규칙은 leaveTypeAppliesTo). null(또는 생략) = 전체 직원 */
     target: z
       .object({
@@ -157,6 +161,9 @@ export const leaveTypeInput = z
         ctx.addIssue({ code: "custom", message: "쓸 수 있는 기간을 1~120개월로 입력하세요.", path: ["validMonths"] });
       }
     }
+    if (v.hideAfterMonths != null && (v.hideAfterMonths < 1 || v.hideAfterMonths > 120)) {
+      ctx.addIssue({ code: "custom", message: "숨김 기간을 1~120개월로 입력하세요.", path: ["hideAfterMonths"] });
+    }
     // 잔여가 있어야 다 썼는지 알 수 있음
     if (v.balanceMode === "used_up" && !v.deducts) {
       ctx.addIssue({
@@ -172,7 +179,10 @@ export const leaveTypeInput = z
     expireMonth: v.balanceMode === "expire_date" ? (v.expireMonth ?? null) : null,
     expireDay: v.balanceMode === "expire_date" ? (v.expireDay ?? null) : null,
     validMonths: v.balanceMode === "grant_period" ? (v.validMonths ?? null) : null,
-    hideWhenEmpty: v.balanceMode === "used_up" ? (v.hideWhenEmpty ?? true) : false,
+    // 잔여가 없는(차감하지 않는) 종류는 다 썼는지 알 수 없음
+    hideWhenEmpty: v.deducts ? (v.hideWhenEmpty ?? v.balanceMode === "used_up") : false,
+    hideAfterDate: v.hideAfterDate ?? null,
+    hideAfterMonths: v.hideAfterMonths ?? null,
     target: v.target
       ? {
           departments: v.target.departments,

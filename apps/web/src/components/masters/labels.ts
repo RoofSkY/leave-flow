@@ -1,6 +1,7 @@
 // 기준정보 화면 표시용 문구
 import {
   WEEKDAY_LABELS,
+  formatDotDate,
   type BalanceMode,
   type LeaveType,
   type LeaveTypeTarget,
@@ -45,11 +46,23 @@ export function targetRuleText(target: LeaveTypeTarget, employeeName: (id: numbe
 type BalanceRule = Pick<LeaveType, "balanceMode" | "expireMonth" | "expireDay" | "validMonths">;
 
 /** 잔여 방식 설명: "해마다 새로 시작", "매년 2월 28일 소멸", "부여 후 12개월 동안 사용" */
-export function balanceRuleText(t: BalanceRule & Pick<LeaveType, "hideWhenEmpty">): string {
+function balanceModeText(t: BalanceRule): string {
   if (t.balanceMode === "expire_date") return `매년 ${t.expireMonth}월 ${t.expireDay}일 소멸`;
   if (t.balanceMode === "grant_period") return `부여 후 ${t.validMonths}개월 동안 사용`;
-  if (t.balanceMode === "used_up") {
-    return t.hideWhenEmpty ? "해를 넘겨 쌓이고, 남은 양이 없으면 휴가원에서 숨김" : "해를 넘겨 쌓임";
-  }
+  if (t.balanceMode === "used_up") return "해를 넘겨 쌓임";
   return BALANCE_MODE_LABELS[t.balanceMode].desc;
+}
+
+/** 잔여 방식 + 숨김 조건: "해마다 새로 시작 · 남은 양이 없으면 숨김 · 2026.12.31. 뒤 휴가에 숨김 · 첫 부여 후 12개월 뒤 휴가에 숨김" */
+export function balanceRuleText(
+  t: BalanceRule & Pick<LeaveType, "deducts" | "hideWhenEmpty" | "hideAfterDate" | "hideAfterMonths">,
+): string {
+  return [
+    balanceModeText(t),
+    t.deducts && t.hideWhenEmpty ? "남은 양이 없으면 숨김" : "",
+    t.hideAfterDate ? `${formatDotDate(t.hideAfterDate)} 뒤 휴가에 숨김` : "",
+    t.hideAfterMonths ? `첫 부여 후 ${t.hideAfterMonths}개월 뒤 휴가에 숨김` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }

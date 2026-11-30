@@ -80,6 +80,35 @@ export function grantExpiryDate(grantDate: string, validMonths: number): string 
 }
 
 /**
+ * 첫 부여 후 기간 숨김의 마지막 날: 첫 부여일부터 N개월 (부여 후 기간 소멸의 마지막 사용일과 같은 셈).
+ * 숨기지 않거나 부여받은 적이 없으면 null
+ */
+export function leaveTypeShownUntil(
+  type: Pick<LeaveType, "hideAfterMonths">,
+  firstGrantDate: string | null | undefined,
+): string | null {
+  if (type.hideAfterMonths === null || !firstGrantDate) return null;
+  return grantExpiryDate(firstGrantDate, type.hideAfterMonths);
+}
+
+/**
+ * 휴가원 작성 목록·휴가원 양식에서 숨기는 종류인지 (그 휴가원에서 이미 쓴 종류는 부르는 쪽에서 남김)
+ * - 남은 양이 없으면 숨김: 그 직원의 잔여가 0 이하 (잔여 행이 없으면 = 부여받은 적 없음 → 0)
+ * - 특정 날짜 후 숨김: 휴가 날짜가 그 날보다 뒤
+ * - 첫 부여 후 기간 숨김: 휴가 날짜가 첫 부여일부터 N개월이 지난 뒤
+ */
+export function leaveTypeHidden(
+  type: Pick<LeaveType, "deducts" | "hideWhenEmpty" | "hideAfterDate" | "hideAfterMonths">,
+  balance: Pick<BalanceRow, "remainingMinutes" | "firstGrantDate"> | undefined,
+  date: string,
+): boolean {
+  if (type.hideAfterDate !== null && date > type.hideAfterDate) return true;
+  const until = leaveTypeShownUntil(type, balance?.firstGrantDate);
+  if (until !== null && date > until) return true;
+  return type.deducts && type.hideWhenEmpty && (balance?.remainingMinutes ?? 0) <= 0;
+}
+
+/**
  * 정한 날짜 소멸: 소멸일 다음 날에 새 기간이 시작. 기간 이름(연도) = 시작하는 해.
  * 소멸일이 그 달 말일(2월은 28일 이후)이면 다음 달 1일에 시작. 예) 12/31 → 1/1 시작 (연도별과 같음), 2/28 → 3/1 시작
  */
@@ -172,6 +201,7 @@ export function computeBalances(
         grantedMinutes: totals.granted,
         usedMinutes: totals.used,
         remainingMinutes: t.deducts ? totals.granted - totals.used : null,
+        firstGrantDate: typeGrants.reduce<string | null>((min, g) => (min === null || g.grantDate < min ? g.grantDate : min), null),
         ...(hasCurrent ? { currentMinutes: totals.current } : {}),
       };
     });

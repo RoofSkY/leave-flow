@@ -9,6 +9,7 @@ import {
   formatPeriod,
   isCumulativeMode,
   leaveTypeAppliesTo,
+  leaveTypeHidden,
   validateLeaveRange,
   yearOf,
   type ApprovalRole,
@@ -458,11 +459,11 @@ export function buildPrintData(db: Db, request: LeaveRequest, today: string): Le
     }).map((b) => [b.leaveTypeId, b]),
   );
   // 잔여 행이 없는 종류 = 이 직원에게 적용되지 않고 기록도 없는 종류. 이 휴가원의 종류는 영구 삭제됐어도 이름으로 보임
-  // 잔여가 없으면 숨기는 소진 종류도 뺌 (이 휴가원에서 쓴 종류는 보임)
-  const hiddenEmpty = (t: LeaveType) =>
-    t.balanceMode === "used_up" && t.hideWhenEmpty && (balances.get(t.id)?.remainingMinutes ?? 0) <= 0;
+  // 숨김 종류(남은 양이 없음·휴가 시작일이 숨김 날짜나 첫 부여 후 기간 뒤)도 뺌 (이 휴가원에서 쓴 종류는 보임)
   const shown = listLeaveTypes(db, { includeInactive: true, includeDeleted: true }).filter(
-    (t) => (t.active && balances.has(t.id) && !hiddenEmpty(t)) || usedTypes.has(t.id),
+    (t) =>
+      (t.active && balances.has(t.id) && !leaveTypeHidden(t, balances.get(t.id), date)) ||
+      usedTypes.has(t.id),
   );
   // 보이는 이름 (양식 안에서 겹치면 관리 이름으로 구별)
   const label = distinctLeaveTypeLabels(shown);

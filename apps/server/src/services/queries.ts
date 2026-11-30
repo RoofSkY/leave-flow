@@ -96,6 +96,8 @@ function leaveTypeFromRow(r: Row, employeeIds?: number[]): LeaveType {
     expireDay: toNullableNum(r.expire_day),
     validMonths: toNullableNum(r.valid_months),
     hideWhenEmpty: toBool(r.hide_when_empty),
+    hideAfterDate: toNullableStr(r.hide_after_date),
+    hideAfterMonths: toNullableNum(r.hide_after_months),
     target: restricted ? { departments, categories, employeeIds: employeeIds ?? [] } : null,
     sortOrder: toNum(r.sort_order),
     active: toBool(r.active),

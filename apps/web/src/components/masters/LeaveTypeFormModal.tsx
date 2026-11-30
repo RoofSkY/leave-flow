@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   leaveTypeAppliesTo,
   leaveTypeInput,
+  localToday,
   type BalanceMode,
   type LeaveType,
   type LeaveTypeInput,
@@ -10,7 +11,7 @@ import {
 } from "@leave-flow/shared";
 import { api, errorMessage } from "../../lib/api.ts";
 import { invalidateLeaveData, useCategories, useDepartments, useEmployees } from "../../lib/queries.ts";
-import { EmployeeMultiSelect } from "../form/index.tsx";
+import { DateInput, EmployeeMultiSelect } from "../form/index.tsx";
 import { Button, Callout, Checkbox, ErrorText, Field, Modal, Select, Spinner, TextInput, useToast } from "../ui/index.tsx";
 import { apiFieldErrors, checkInput, type FieldErrors } from "./formErrors.ts";
 import { BALANCE_MODE_LABELS } from "./labels.ts";
@@ -43,6 +44,8 @@ export function LeaveTypeFormModal({
           expireDay: leaveType.expireDay,
           validMonths: leaveType.validMonths,
           hideWhenEmpty: leaveType.hideWhenEmpty,
+          hideAfterDate: leaveType.hideAfterDate,
+          hideAfterMonths: leaveType.hideAfterMonths,
           target: leaveType.target,
           sortOrder: leaveType.sortOrder,
         }
@@ -55,6 +58,8 @@ export function LeaveTypeFormModal({
           expireDay: null,
           validMonths: null,
           hideWhenEmpty: false,
+          hideAfterDate: null,
+          hideAfterMonths: null,
           target: null,
           sortOrder: nextSortOrder,
         },
@@ -64,7 +69,7 @@ export function LeaveTypeFormModal({
     setForm((f) => ({ ...f, [key]: value }));
   const locked = !!leaveType?.inUse;
 
-  /** 잔여 방식을 바꾸면 그 방식에 필요한 값의 기본값을 채움 (소멸일 12월 31일, 기간 12개월, 소진은 잔여가 없으면 숨김) */
+  /** 잔여 방식을 바꾸면 그 방식에 필요한 값의 기본값을 채움 (소멸일 12월 31일, 기간 12개월, 소진은 남은 양이 없으면 숨김을 켬) */
   const setMode = (mode: BalanceMode) =>
     setForm((f) => ({
       ...f,
@@ -72,7 +77,7 @@ export function LeaveTypeFormModal({
       expireMonth: mode === "expire_date" ? (f.expireMonth ?? 12) : null,
       expireDay: mode === "expire_date" ? (f.expireDay ?? 31) : null,
       validMonths: mode === "grant_period" ? (f.validMonths ?? 12) : null,
-      hideWhenEmpty: mode === "used_up",
+      hideWhenEmpty: mode === "used_up" || f.hideWhenEmpty,
     }));
   const intOrNull = (raw: string) => (raw === "" ? null : Math.floor(Number(raw)));
 
@@ -251,20 +256,6 @@ export function LeaveTypeFormModal({
           </Field>
         )}
 
-        {form.balanceMode === "used_up" && (
-          <div className="stack" style={{ gap: 4 }}>
-            <Checkbox
-              label="남은 양이 없으면 휴가원에서 숨김"
-              checked={form.hideWhenEmpty}
-              onChange={(v) => set("hideWhenEmpty", v)}
-            />
-            <span className="field-hint">
-              잔여가 0 이하인 직원(한 번도 부여받지 않은 직원 포함)은 휴가원 작성의 종류 목록과 휴가원 양식(휴가현황 표·체크박스)에서
-              빠집니다. 그 휴가원에서 쓴 종류는 그대로 보입니다. 잔여 현황에는 늘 나옵니다.
-            </span>
-          </div>
-        )}
-
         {locked ? (
           <Callout>부여·사용 기록이 있어 잔여 방식(소멸일·기간 포함)은 바꿀 수 없습니다.</Callout>
         ) : (
@@ -278,6 +269,66 @@ export function LeaveTypeFormModal({
           <Checkbox label="잔여에서 차감" checked={form.deducts} onChange={(v) => set("deducts", v)} />
           <span className="field-hint">
             공가처럼 잔여와 상관없는 종류는 끄세요. 끈 종류는 휴가원 양식의 휴가현황 표에서 총휴가일·잔여일이 빈칸입니다.
+          </span>
+        </div>
+
+        <div className="stack" style={{ gap: 4 }}>
+          <span className="field-label">휴가원에서 숨김</span>
+          <Checkbox
+            label="남은 양이 없으면 숨김"
+            checked={form.deducts && form.hideWhenEmpty}
+            disabled={!form.deducts}
+            onChange={(v) => set("hideWhenEmpty", v)}
+          />
+          <div className="amount-input">
+            <Checkbox
+              label="특정 날짜 후 숨김"
+              checked={form.hideAfterDate != null}
+              onChange={(v) => set("hideAfterDate", v ? localToday() : null)}
+            />
+            {form.hideAfterDate != null && (
+              <DateInput
+                value={form.hideAfterDate}
+                onChange={(v) => set("hideAfterDate", v)}
+                invalid={!!errors.hideAfterDate}
+                ariaLabel="숨김 날짜"
+              />
+            )}
+          </div>
+          {errors.hideAfterDate && <span className="field-error">{errors.hideAfterDate}</span>}
+          <div className="amount-input">
+            <Checkbox
+              label="첫 부여일부터 일정 기간 후 숨김"
+              checked={form.hideAfterMonths != null}
+              onChange={(v) => set("hideAfterMonths", v ? 12 : null)}
+            />
+            {form.hideAfterMonths != null && (
+              <>
+                <TextInput
+                  type="number"
+                  min={1}
+                  max={120}
+                  inputMode="numeric"
+                  className="amount-box"
+                  value={form.hideAfterMonths ?? ""}
+                  aria-label="숨김 기간 (개월)"
+                  aria-invalid={!!errors.hideAfterMonths || undefined}
+                  onChange={(e) => set("hideAfterMonths", intOrNull(e.target.value))}
+                />
+                <span className="muted">개월</span>
+              </>
+            )}
+          </div>
+          {errors.hideAfterMonths && <span className="field-error">{errors.hideAfterMonths}</span>}
+          <span className="field-hint">
+            남은 양이 없으면 숨김: 잔여가 0 이하인 직원(한 번도 부여받지 않은 직원 포함)에게 숨깁니다. 잔여에서 차감하는 종류만
+            쓸 수 있습니다. 특정 날짜 후 숨김: 휴가 날짜가 그 날보다 뒤면 숨깁니다 (그 날까지의 휴가는 고를 수 있음). 첫 부여일부터 일정 기간 후 숨김: 직원마다
+            이 종류를 처음 부여받은 날부터 그 기간이 지난 뒤의 휴가에 숨깁니다 (예: 2026-02-01 첫 부여 + 11개월 →
+            2026-12-31까지 보임). 부여받은 적이 없으면 이 조건으로는 숨기지 않습니다.
+          </span>
+          <span className="field-hint">
+            숨긴 종류는 휴가원 작성의 종류 목록과 휴가원 양식(휴가현황 표·체크박스)에서 빠집니다. 그 휴가원에서 쓴 종류는
+            그대로 보이고, 잔여 현황에는 늘 나옵니다.
           </span>
         </div>
 

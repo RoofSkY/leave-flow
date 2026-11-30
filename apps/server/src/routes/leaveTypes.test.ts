@@ -79,14 +79,16 @@ describe("휴가 종류 API", () => {
     expect(JSON.stringify(res.json())).toContain("소진은 잔여에서 차감하는 종류만 고를 수 있습니다.");
   });
 
-  it("잔여가 없으면 숨김: 소진은 생략하면 켜짐, 다른 방식은 늘 꺼짐, 기록이 있어도 바꿀 수 있음", async () => {
+  it("잔여가 없으면 숨김: 소진은 생략하면 켜짐, 다른 방식도 켤 수 있음(차감 안 하면 꺼짐), 기록이 있어도 바꿀 수 있음", async () => {
     const { app, db } = await createTestApp();
     const post = async (over: Record<string, unknown>) =>
       (await app.inject({ method: "POST", url: "/api/leave-types", payload: body(over) })).json();
     const usedUp = await post({ name: "경조휴가", balanceMode: "used_up" });
     expect(usedUp.hideWhenEmpty).toBe(true);
     expect((await post({ name: "포상휴가", balanceMode: "used_up", hideWhenEmpty: false })).hideWhenEmpty).toBe(false);
-    expect((await post({ name: "연차", hideWhenEmpty: true })).hideWhenEmpty).toBe(false);
+    expect((await post({ name: "연차", hideWhenEmpty: true })).hideWhenEmpty).toBe(true);
+    expect((await post({ name: "연차2" })).hideWhenEmpty).toBe(false);
+    expect((await post({ name: "공가", deducts: false, hideWhenEmpty: true })).hideWhenEmpty).toBe(false);
 
     insertGrant(db, { employeeId: insertEmployee(db), leaveTypeId: usedUp.id, grantDate: "2026-01-01", minutes: 480 });
     const res = await app.inject({
@@ -96,6 +98,42 @@ describe("휴가 종류 API", () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ inUse: true, hideWhenEmpty: false });
+  });
+
+  it("특정 날짜 후 숨김: 저장·수정(기록이 있어도), 날짜 형식 검사, 생략하면 null", async () => {
+    const { app, db } = await createTestApp();
+    const post = (over: Record<string, unknown>) =>
+      app.inject({ method: "POST", url: "/api/leave-types", payload: body(over) });
+    expect((await post({ name: "연차" })).json().hideAfterDate).toBeNull();
+    const first = (await post({ name: "1년차 연가", hideAfterDate: "2026-12-31" })).json();
+    expect(first.hideAfterDate).toBe("2026-12-31");
+    expect((await post({ name: "틀린 날짜", hideAfterDate: "2026-13-01" })).statusCode).toBe(400);
+
+    insertGrant(db, { employeeId: insertEmployee(db), leaveTypeId: first.id, grantDate: "2026-01-01", minutes: 480 });
+    const res = await app.inject({
+      method: "PUT",
+      url: `/api/leave-types/${first.id}`,
+      payload: body({ name: "1년차 연가", hideAfterDate: null }),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ inUse: true, hideAfterDate: null });
+  });
+
+  it("첫 부여 후 기간 숨김: 저장·수정, 1~120개월만, 생략하면 null", async () => {
+    const { app } = await createTestApp();
+    const post = (over: Record<string, unknown>) =>
+      app.inject({ method: "POST", url: "/api/leave-types", payload: body(over) });
+    expect((await post({ name: "연차" })).json().hideAfterMonths).toBeNull();
+    const first = (await post({ name: "1년차 연가", hideAfterMonths: 11 })).json();
+    expect(first.hideAfterMonths).toBe(11);
+    expect((await post({ name: "0개월", hideAfterMonths: 0 })).statusCode).toBe(400);
+    expect((await post({ name: "121개월", hideAfterMonths: 121 })).statusCode).toBe(400);
+    const res = await app.inject({
+      method: "PUT",
+      url: `/api/leave-types/${first.id}`,
+      payload: body({ name: "1년차 연가", hideAfterMonths: null }),
+    });
+    expect(res.json().hideAfterMonths).toBeNull();
   });
 
   it("수정: 기록 없으면 잔여 방식 변경 가능", async () => {

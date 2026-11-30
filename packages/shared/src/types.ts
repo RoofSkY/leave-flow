@@ -58,8 +58,15 @@ export interface LeaveType {
   expireDay: number | null;
   /** 부여 후 기간 소멸: 부여일부터 쓸 수 있는 개월 수. 다른 방식은 null */
   validMonths: number | null;
-  /** 소진: 잔여가 0 이하인 직원의 휴가원 작성 목록·휴가원 양식에서 숨김. 다른 방식은 false */
+  /** 남은 양이 없으면 숨김: 잔여가 0 이하인 직원의 휴가원 작성 목록·휴가원 양식에서 숨김 (차감하는 종류만) */
   hideWhenEmpty: boolean;
+  /** 특정 날짜 후 숨김: 휴가 날짜가 이 날보다 뒤면 휴가원 작성 목록·휴가원 양식에서 숨김. null = 숨기지 않음 */
+  hideAfterDate: string | null;
+  /**
+   * 첫 부여 후 기간 숨김: 그 직원이 이 종류를 처음 부여받은 날부터 이 개월 수가 지난 뒤의 휴가에는 숨김
+   * (부여받은 적이 없으면 이 조건으로는 숨기지 않음). null = 숨기지 않음
+   */
+  hideAfterMonths: number | null;
   /** 적용 대상. null = 전체 직원 */
   target: LeaveTypeTarget | null;
   sortOrder: number;
@@ -153,6 +160,8 @@ export interface BalanceRow {
   usedMinutes: number;
   /** 차감하지 않는 종류는 null */
   remainingMinutes: number | null;
+  /** 그 직원이 이 종류를 처음 부여받은 날 (부여 내역 기준, 연도와 관계없음). 없으면 null */
+  firstGrantDate: string | null;
   /** 휴가원 출력용: 출력하는 휴가원의 몫 (양식의 금회사용). 그 휴가원을 지정해 계산할 때만 있음 */
   currentMinutes?: number;
 }

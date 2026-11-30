@@ -86,6 +86,20 @@ describe("기반", () => {
     expect(res.json()[0].remainingMinutes).toBe(6720);
   });
 
+  it("잔여 API date: 그 날짜 기준 (부여 후 기간은 그날 쓸 수 있는 양), 형식이 틀리면 400", async () => {
+    const { app, db, setToday } = await createTestApp();
+    setToday("2026-11-30");
+    const emp = insertEmployee(db);
+    const annual = insertLeaveType(db, { name: "2년차 연가" });
+    execute(db, "UPDATE leave_types SET balance_mode = 'grant_period', valid_months = 12 WHERE id = ?", [annual]);
+    // 2025-11-30 부여 → 2026-11-29까지
+    insertGrant(db, { employeeId: emp, leaveTypeId: annual, grantDate: "2025-11-30", minutes: 7200 });
+    const at = async (q: string) => (await app.inject({ method: "GET", url: `/api/balances?employeeId=${emp}&${q}` }));
+    expect((await at("year=2026")).json()[0]).toMatchObject({ asOf: "2026-11-30", remainingMinutes: 0 });
+    expect((await at("date=2026-09-30")).json()[0]).toMatchObject({ asOf: "2026-09-30", remainingMinutes: 7200 });
+    expect((await at("date=2026-9-30")).statusCode).toBe(400);
+  });
+
   it("기존 잔여량 기준일자 이전의 휴가원·부여는 다시 더하지 않음", async () => {
     const { app, db } = await createTestApp();
     const emp = insertEmployee(db);

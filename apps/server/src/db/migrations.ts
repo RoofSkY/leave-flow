@@ -266,4 +266,21 @@ HAVING COUNT(*) > 0;
 DELETE FROM holidays WHERE source = 'auto' AND active = 1 AND date >= strftime('%Y-01-01', 'now', 'localtime');
 `,
   },
+  {
+    version: 6,
+    name: "leave_type_hide_after_date",
+    sql: `
+-- 특정 날짜 후 숨김: 이 날짜보다 뒤의 휴가에는 휴가원 작성 목록·휴가원 양식에서 숨김. NULL = 숨기지 않음.
+-- 남은 양이 없으면 숨김(hide_when_empty)은 이제 소진뿐 아니라 차감하는 모든 방식에서 쓸 수 있음
+ALTER TABLE leave_types ADD COLUMN hide_after_date TEXT;
+`,
+  },
+  {
+    version: 7,
+    name: "leave_type_hide_after_months",
+    sql: `
+-- 첫 부여 후 기간 숨김: 그 직원이 이 종류를 처음 부여받은 날부터 이 개월 수가 지난 뒤의 휴가에는 숨김. NULL = 숨기지 않음
+ALTER TABLE leave_types ADD COLUMN hide_after_months INTEGER CHECK (hide_after_months BETWEEN 1 AND 120);
+`,
+  },
 ];

@@ -1,5 +1,5 @@
 // 여러 화면이 함께 쓰는 서버 데이터 조회 (TanStack Query). 키는 qk 로만 만들 것.
-import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, type QueryClient } from "@tanstack/react-query";
 import type {
   BalanceRow,
   Category,
@@ -18,6 +18,7 @@ export const qk = {
   departments: () => ["departments"] as const,
   categories: () => ["categories"] as const,
   balances: (employeeId: number, year: number) => ["balances", employeeId, year] as const,
+  balancesAt: (employeeId: number, date: string) => ["balances", employeeId, "at", date] as const,
   /** 공휴일 전체 (무효화용 앞부분 키) */
   holidaysAll: () => ["holidays"] as const,
   holidays: (from: string, to: string, includeInactive = false) =>
@@ -69,6 +70,24 @@ export function useBalances(employeeId: number | null | undefined, year: number)
     queryKey: qk.balances(employeeId ?? 0, year),
     queryFn: () => api.get<BalanceRow[]>(`/api/balances${qs({ employeeId, year })}`),
     enabled: !!employeeId,
+  });
+}
+
+/** 날짜마다 그 날짜 기준 잔여 (휴가원 작성: 항목의 휴가 날짜로 숨김 판단). 불러온 날짜만 Map 에 들어감 */
+export function useBalancesAt(employeeId: number | null | undefined, dates: readonly string[]): Map<string, BalanceRow[]> {
+  return useQueries({
+    queries: dates.map((date) => ({
+      queryKey: qk.balancesAt(employeeId ?? 0, date),
+      queryFn: () => api.get<BalanceRow[]>(`/api/balances${qs({ employeeId, date })}`),
+      enabled: !!employeeId,
+    })),
+    combine: (results) => {
+      const map = new Map<string, BalanceRow[]>();
+      results.forEach((r, i) => {
+        if (r.data) map.set(dates[i]!, r.data);
+      });
+      return map;
+    },
   });
 }
 

@@ -112,7 +112,7 @@ export function insertEmployee(
   ).lastInsertRowid;
 }
 
-/** 휴가 종류 직접 추가 (기본: 차감, 연도별. 소진이면 잔여가 없을 때 숨김) */
+/** 휴가 종류 직접 추가 (기본: 차감, 연도별. 소진이면 잔여가 없을 때 숨김, 숨김 날짜 없음) */
 export function insertLeaveType(
   db: Db,
   t: Partial<{
@@ -120,6 +120,8 @@ export function insertLeaveType(
     deducts: boolean;
     balanceMode: "yearly" | "cumulative" | "used_up";
     hideWhenEmpty: boolean;
+    hideAfterDate: string;
+    hideAfterMonths: number;
     sortOrder: number;
     active: boolean;
   }> = {},
@@ -127,13 +129,15 @@ export function insertLeaveType(
   const balanceMode = t.balanceMode ?? "yearly";
   return execute(
     db,
-    `INSERT INTO leave_types (name, deducts, balance_mode, hide_when_empty, sort_order, active, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO leave_types (name, deducts, balance_mode, hide_when_empty, hide_after_date, hide_after_months, sort_order, active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       t.name ?? "연차",
       t.deducts === false ? 0 : 1,
       balanceMode,
       (t.hideWhenEmpty ?? balanceMode === "used_up") ? 1 : 0,
+      t.hideAfterDate ?? null,
+      t.hideAfterMonths ?? null,
       t.sortOrder ?? 0,
       t.active === false ? 0 : 1,
       STAMP,

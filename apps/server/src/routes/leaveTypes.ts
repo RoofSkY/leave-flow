@@ -78,8 +78,8 @@ export function registerLeaveTypeRoutes(app: FastifyInstance, ctx: AppContext): 
       const id = execute(
         db,
         `INSERT INTO leave_types (name, display_name, deducts, balance_mode, expire_month, expire_day, valid_months,
-           hide_when_empty, sort_order, active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+           hide_when_empty, hide_after_date, hide_after_months, sort_order, active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
         [
           input.name,
           input.displayName,
@@ -89,6 +89,8 @@ export function registerLeaveTypeRoutes(app: FastifyInstance, ctx: AppContext): 
           input.expireDay,
           input.validMonths,
           fromBool(input.hideWhenEmpty),
+          input.hideAfterDate,
+          input.hideAfterMonths,
           input.sortOrder,
           now,
           now,
@@ -126,7 +128,7 @@ export function registerLeaveTypeRoutes(app: FastifyInstance, ctx: AppContext): 
       execute(
         db,
         `UPDATE leave_types SET name = ?, display_name = ?, deducts = ?, balance_mode = ?, expire_month = ?, expire_day = ?,
-           valid_months = ?, hide_when_empty = ?, sort_order = ?, updated_at = ?
+           valid_months = ?, hide_when_empty = ?, hide_after_date = ?, hide_after_months = ?, sort_order = ?, updated_at = ?
          WHERE id = ?`,
         [
           input.name,
@@ -137,6 +139,8 @@ export function registerLeaveTypeRoutes(app: FastifyInstance, ctx: AppContext): 
           input.expireDay,
           input.validMonths,
           fromBool(input.hideWhenEmpty),
+          input.hideAfterDate,
+          input.hideAfterMonths,
           input.sortOrder,
           now,
           id,

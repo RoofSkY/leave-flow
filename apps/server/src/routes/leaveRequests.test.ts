@@ -863,6 +863,43 @@ describe("휴가원 출력", () => {
     expect(data.checkboxes.map((c) => c.leaveTypeId)).toEqual([s.annual, s.sick, hidden, kept, usedNow]);
   });
 
+  it("숨김 옵션: 연도별도 남은 양이 없으면 숨김, 특정 날짜 후 숨김은 휴가 시작일 기준, 이 휴가원에서 쓴 종류는 보임", async () => {
+    const s = await setup();
+    // 연도별 + 남은 양이 없으면 숨김: 부여받지 않았으므로 숨김
+    const emptyYearly = insertLeaveType(s.db, { name: "포상휴가", hideWhenEmpty: true, sortOrder: 3 });
+    // 휴가 시작일(10-26) 전에 끝남 → 숨김, 그날까지 → 보임
+    const ended = insertLeaveType(s.db, { name: "1년차 연가", hideAfterDate: "2026-10-25", sortOrder: 4 });
+    const lastDay = insertLeaveType(s.db, { name: "특별휴가", hideAfterDate: "2026-10-26", sortOrder: 5 });
+    // 이 휴가원에서 쓴 종류는 날짜가 지나도 보임
+    const usedEnded = insertLeaveType(s.db, { name: "보상휴가", hideAfterDate: "2026-10-01", sortOrder: 6 });
+    const { request } = await s.createOk([
+      { leaveTypeId: s.annual, startAt: "2026-10-26T10:00", endAt: "2026-10-26T19:00" },
+      { leaveTypeId: usedEnded, startAt: "2026-10-27T10:00", endAt: "2026-10-27T19:00" },
+    ]);
+    const data = (await s.app.inject({ url: `/api/leave-requests/${request.id}/print-data` })).json<LeavePrintData>();
+    expect(data.checkboxes.map((c) => c.leaveTypeId)).toEqual([s.annual, s.sick, lastDay, usedEnded]);
+    expect(data.balanceTable.map((r) => r.leaveTypeId)).not.toContain(emptyYearly);
+    expect(data.balanceTable.map((r) => r.leaveTypeId)).not.toContain(ended);
+  });
+
+  it("첫 부여 후 기간 숨김: 첫 부여일 + N개월이 휴가 시작일 전에 지났으면 숨김, 부여받은 적 없으면 이 조건으로는 보임", async () => {
+    const s = await setup();
+    // 2025-11-01 첫 부여 + 12개월 → 2026-10-31까지 보임 (뒤 부여는 기준이 아님)
+    const firstYear = insertLeaveType(s.db, { name: "1년차 연가", hideAfterMonths: 12, sortOrder: 3 });
+    insertGrant(s.db, { employeeId: s.emp, leaveTypeId: firstYear, grantDate: "2025-11-01", minutes: 480 });
+    insertGrant(s.db, { employeeId: s.emp, leaveTypeId: firstYear, grantDate: "2026-09-01", minutes: 480 });
+    const never = insertLeaveType(s.db, { name: "포상휴가", hideAfterMonths: 1, sortOrder: 4 });
+    const printTypes = async (date: string) => {
+      const { request } = await s.createOk([
+        { leaveTypeId: s.annual, startAt: `${date}T10:00`, endAt: `${date}T19:00` },
+      ]);
+      const data = (await s.app.inject({ url: `/api/leave-requests/${request.id}/print-data` })).json<LeavePrintData>();
+      return data.checkboxes.map((c) => c.leaveTypeId);
+    };
+    expect(await printTypes("2026-10-30")).toEqual([s.annual, s.sick, firstYear, never]);
+    expect(await printTypes("2026-11-02")).toEqual([s.annual, s.sick, never]);
+  });
+
   it("출력: 최근 출력일시 + 변경 이력, 취소된 휴가원은 409", async () => {
     const s = await setup();
     const { request } = await s.createOk([
