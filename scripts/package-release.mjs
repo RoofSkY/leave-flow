@@ -63,7 +63,7 @@ writeFileSync(
     {
       port: 8082,
       nasBackupDir: "\\\\NAS주소\\backup\\leave-flow",
-      backupTime: "12:30",
+      backupTimes: ["12:30"],
       backupKeepDays: 30,
       updateRepo: repo ?? "owner/leave-flow",
       autoUpdate: true,

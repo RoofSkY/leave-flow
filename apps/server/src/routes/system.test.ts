@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import ExcelJS from "exceljs";
 import { strToU8, zipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadConfig } from "../config.ts";
 import { execute, queryAll } from "../db/index.ts";
 import { PENDING_RESTORE_NAME } from "../services/backup.ts";
 import { SYSTEM_KEYS, getValue } from "../services/settings.ts";
@@ -36,8 +37,7 @@ describe("시스템 정보", () => {
       lastBackupError: null,
       latestVersion: null,
       nasBackupDir: null,
-      backupTime: "12:30",
-      backupKeepDays: 30,
+      backupSchedule: { onStart: false, intervalHours: null, times: ["12:30"], keepDays: 30 },
       updateFailure: null,
     });
     expect(typeof res.json().bootId).toBe("string");
@@ -83,6 +83,54 @@ describe("NAS 백업 폴더 설정", () => {
     expect(res.json().error).toContain("NAS 백업 폴더에 쓸 수 없습니다");
     expect(ctx.config.nasBackupDir).toBeNull();
     expect(existsSync(path.join(ctx.config.homeDir, "config.json"))).toBe(false);
+  });
+});
+
+describe("자동 백업 방식 설정", () => {
+  it("저장하면 config.json 에 쓰고 바로 적용, 예전 backupTime 은 지움, 변경 이력", async () => {
+    const { app, ctx, db } = await createTestApp();
+    const home = ctx.config.homeDir;
+    writeFileSync(path.join(home, "config.json"), JSON.stringify({ port: 8080, backupTime: "12:30", backupKeepDays: 30 }));
+    const payload = { onStart: true, intervalHours: 3, times: ["18:00", "09:00", "18:00"], keepDays: 7 };
+    const res = await app.inject({ method: "PUT", url: "/api/system/backup-schedule", payload });
+    expect(res.statusCode).toBe(200);
+    const saved = { onStart: true, intervalHours: 3, times: ["09:00", "18:00"], keepDays: 7 };
+    expect(res.json()).toEqual(saved);
+    expect(ctx.config.backupSchedule).toEqual(saved);
+    expect(JSON.parse(readFileSync(path.join(home, "config.json"), "utf8"))).toEqual({
+      port: 8080,
+      backupOnStart: true,
+      backupIntervalHours: 3,
+      backupTimes: ["09:00", "18:00"],
+      backupKeepDays: 7,
+    });
+    expect(loadConfig({ LEAVE_FLOW_HOME: home }).backupSchedule).toEqual(saved);
+    expect(queryAll(db, "SELECT summary FROM audit_logs WHERE entity = 'settings'")).toEqual([
+      { summary: "설정 변경: 자동 백업" },
+    ]);
+  });
+
+  it("잘못된 값은 400", async () => {
+    const { app } = await createTestApp();
+    const base = { onStart: false, intervalHours: null, times: [], keepDays: 30 };
+    for (const bad of [{ intervalHours: 0 }, { intervalHours: 25 }, { times: ["25:00"] }, { keepDays: -1 }]) {
+      const res = await app.inject({ method: "PUT", url: "/api/system/backup-schedule", payload: { ...base, ...bad } });
+      expect(res.statusCode, JSON.stringify(bad)).toBe(400);
+    }
+  });
+
+  it("config.json: 예전 backupTime 하나는 그 시각만, 아무것도 없으면 매일 12:30·30일", () => {
+    const home = testConfig().homeDir;
+    expect(loadConfig({ LEAVE_FLOW_HOME: home }).backupSchedule).toEqual({
+      onStart: false,
+      intervalHours: null,
+      times: ["12:30"],
+      keepDays: 30,
+    });
+    writeFileSync(path.join(home, "config.json"), JSON.stringify({ backupTime: "08:15" }));
+    expect(loadConfig({ LEAVE_FLOW_HOME: home }).backupSchedule.times).toEqual(["08:15"]);
+    writeFileSync(path.join(home, "config.json"), JSON.stringify({ backupTime: "08:15", backupTimes: [] }));
+    expect(loadConfig({ LEAVE_FLOW_HOME: home }).backupSchedule.times).toEqual([]);
   });
 });
 

@@ -472,6 +472,18 @@ export interface BackupFile {
   modifiedAt: string;
 }
 
+/** 자동 백업 방식 (여러 개 함께 켤 수 있음, 모두 끄면 자동 백업 없음) */
+export interface BackupSchedule {
+  /** 서버(프로그램)가 시작될 때마다 */
+  onStart: boolean;
+  /** 마지막 백업에서 N시간 지날 때마다 (1~24). null = 끔 */
+  intervalHours: number | null;
+  /** 매일 이 시각들 "HH:MM" (오름차순). 빈 배열 = 끔 */
+  times: string[];
+  /** 보관 일수 (로컬·NAS). 0 = 지우지 않음 */
+  keepDays: number;
+}
+
 export interface SystemInfo {
   version: string;
   updateRepo: string | null;
@@ -483,8 +495,7 @@ export interface SystemInfo {
   lastBackupError: string | null;
   nasBackupDir: string | null;
   backupDir: string;
-  backupTime: string;
-  backupKeepDays: number;
+  backupSchedule: BackupSchedule;
   /** 서버 프로세스마다 다른 값. 재시작을 기다릴 때 바뀌었는지 확인 */
   bootId: string;
   /** 새 버전이 정상 기동하지 않아 되돌린 기록 */

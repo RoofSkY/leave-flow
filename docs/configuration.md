@@ -17,7 +17,7 @@ powershell -ExecutionPolicy Bypass -File .\update-config.ps1 -Port 8090
 | `-NasBackupDir` / `-DisableNas`   | NAS 백업 폴더 / NAS 백업 끄기                      |
 | `-UpdateRepo` / `-DisableUpdates` | 업데이트 저장소 `owner/repo` / 업데이트 기능 끄기  |
 | `-AutoUpdate on` / `off`          | 새 버전 자동 설치 켜기 / 끄기 (확인은 계속)        |
-| `-BackupTime`, `-BackupKeepDays`  | 자동 백업 시각, 보관 일수                          |
+| `-BackupTime`, `-BackupKeepDays`  | 매일 자동 백업 시각 하나, 보관 일수 (0 = 지우지 않음) |
 
 끌 때 `-NasBackupDir ""`처럼 빈 값을 주면 PowerShell 5.1에서 오류가 나니 `-DisableNas`·`-DisableUpdates`를 쓰세요.
 
@@ -27,8 +27,10 @@ powershell -ExecutionPolicy Bypass -File .\update-config.ps1 -Port 8090
 | ---------------------- | --------------------------------------------------------------------- | ----------------- |
 | `port`                 | 접속 포트                                                             | `8082`            |
 | `nasBackupDir`         | NAS 백업 폴더. JSON에서는 `\`를 두 번 씀 (`"\\\\NAS주소\\backup"`)    | `null`            |
-| `backupTime`           | 자동 백업 시각 `"HH:MM"`                                              | `"12:30"`         |
-| `backupKeepDays`       | 백업 보관 일수 (로컬·NAS)                                             | `30`              |
+| `backupOnStart`        | 프로그램이 시작될 때마다 백업                                         | `false`           |
+| `backupIntervalHours`  | N시간마다 백업 (1~24), `null`이면 끔                                  | `null`            |
+| `backupTimes`          | 매일 백업 시각 목록 `["HH:MM", …]`, `[]`이면 끔 (예전 `backupTime` 하나도 읽음) | `["12:30"]` |
+| `backupKeepDays`       | 백업 보관 일수 (로컬·NAS), `0`이면 지우지 않음                        | `30`              |
 | `updateRepo`           | 자동 업데이트할 공개 GitHub 저장소 `"owner/repo"`. 없으면 업데이트 끔 | 배포 파일 값      |
 | `autoUpdate`           | 새 버전 자동 설치. `false`면 확인만 하고 설치는 관리 화면에서         | `true`            |
 | `updateCheckHours`     | 새 버전 확인 주기 (시간, 1~576)                                       | `6`               |

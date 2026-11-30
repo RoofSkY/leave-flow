@@ -7,7 +7,7 @@ import { createTestApp, insertEmployee, testConfig } from "../testing.ts";
 import {
   applyPendingRestore,
   createBackup,
-  createDailyBackupTask,
+  createAutoBackupTask,
   isBackupName,
   listBackups,
   parseBackupName,
@@ -15,6 +15,9 @@ import {
   PENDING_RESTORE_NAME,
 } from "./backup.ts";
 import { SYSTEM_KEYS, getValue } from "./settings.ts";
+
+/** 매일 그 시각만 켠 자동 백업 */
+const daily = (...times: string[]) => ({ onStart: false, intervalHours: null, times, keepDays: 30 });
 
 describe("백업 파일 이름", () => {
   it("규칙에 맞는 이름만 인정", () => {
@@ -82,7 +85,7 @@ describe("백업 만들기", () => {
   });
 
   it("보관 기간이 지난 백업만 삭제 (이름 규칙에 맞는 파일만)", async () => {
-    const config = testConfig({ backupKeepDays: 30 });
+    const config = testConfig();
     mkdirSync(config.backupDir, { recursive: true });
     const names = [
       "leave-flow-20260918-123000-daily.db", // 31일 전 → 삭제
@@ -101,19 +104,94 @@ describe("백업 만들기", () => {
   });
 });
 
+describe("자동 백업 방식", () => {
+  it("모두 끄면 자동 백업하지 않음", async () => {
+    const { ctx } = await createTestApp({ config: { backupSchedule: daily() } });
+    expect(await createAutoBackupTask(ctx)()).toBeNull();
+  });
+
+  it("시작할 때마다: 작업을 만든 뒤 첫 확인 때 한 번", async () => {
+    const { ctx } = await createTestApp({ config: { backupSchedule: { ...daily(), onStart: true } } });
+    const tick = createAutoBackupTask(ctx);
+    expect((await tick())?.name).toBe("leave-flow-20261019-090000-startup.db");
+    expect(await tick()).toBeNull();
+    // 다시 시작하면 또 한 번
+    expect((await createAutoBackupTask(ctx)())?.name).toBe("leave-flow-20261019-090000-startup-2.db");
+  });
+
+  it("실행 중에 켠 '시작할 때마다'는 다음 시작부터", async () => {
+    const { ctx } = await createTestApp({ config: { backupSchedule: daily() } });
+    const tick = createAutoBackupTask(ctx);
+    ctx.config.backupSchedule = { ...daily(), onStart: true };
+    expect(await tick()).toBeNull();
+  });
+
+  it("일정 시간마다: 마지막 백업(수동 포함)에서 그 시간이 지나면", async () => {
+    const { ctx } = await createTestApp({ config: { backupSchedule: { ...daily(), intervalHours: 3 } } });
+    let now = "2026-10-19 09:00:00";
+    ctx.now = () => now;
+    const tick = createAutoBackupTask(ctx);
+    // 백업이 하나도 없으면 바로
+    expect((await tick())?.name).toBe("leave-flow-20261019-090000-interval.db");
+    now = "2026-10-19 11:59:00";
+    expect(await tick()).toBeNull();
+    now = "2026-10-19 12:00:00";
+    expect((await tick())?.name).toBe("leave-flow-20261019-120000-interval.db");
+    // 수동 백업도 마지막 백업으로 셈
+    now = "2026-10-19 13:00:00";
+    await createBackup(ctx, "manual");
+    now = "2026-10-19 15:30:00";
+    expect(await tick()).toBeNull();
+    // 날을 넘겨도 이어서 셈
+    now = "2026-10-20 00:10:00";
+    expect((await tick())?.name).toBe("leave-flow-20261020-001000-interval.db");
+  });
+
+  it("일정 시각마다: 여러 시각에 한 번씩, 꺼져 있던 동안 지난 시각은 가장 늦은 것만 따라잡음", async () => {
+    const { ctx } = await createTestApp({ config: { backupSchedule: daily("09:00", "13:00", "18:00") } });
+    let now = "2026-10-19 08:59:00";
+    ctx.now = () => now;
+    const tick = createAutoBackupTask(ctx);
+    expect(await tick()).toBeNull();
+    now = "2026-10-19 09:00:00";
+    expect((await tick())?.name).toBe("leave-flow-20261019-090000-daily.db");
+    now = "2026-10-19 12:59:00";
+    expect(await tick()).toBeNull();
+    // 13:00·18:00 동안 꺼져 있다가 19:00에 켬 → 한 번만
+    now = "2026-10-19 19:00:00";
+    const restarted = createAutoBackupTask(ctx);
+    expect((await restarted())?.name).toBe("leave-flow-20261019-190000-daily.db");
+    expect(await restarted()).toBeNull();
+  });
+
+  it("시작할 때와 그 시각이 겹치면 한 번만", async () => {
+    const { ctx } = await createTestApp({ config: { backupSchedule: { ...daily("08:00"), onStart: true } } });
+    const tick = createAutoBackupTask(ctx);
+    expect((await tick())?.name).toBe("leave-flow-20261019-090000-startup.db");
+    expect(await tick()).toBeNull();
+  });
+
+  it("보관 일수 0이면 지우지 않음", async () => {
+    const config = testConfig({ backupSchedule: { ...daily(), keepDays: 0 } });
+    mkdirSync(config.backupDir, { recursive: true });
+    writeFileSync(path.join(config.backupDir, "leave-flow-20200101-123000-daily.db"), "x");
+    expect(await pruneBackups(config, "2026-10-19")).toEqual([]);
+  });
+});
+
 describe("자동 백업 (매일)", () => {
   it("백업 시각 전에는 하지 않고, 지나면 하루 한 번", async () => {
-    const { ctx, setToday } = await createTestApp({ config: { backupTime: "12:30" } });
-    const tick = createDailyBackupTask(ctx);
+    const { ctx, setToday } = await createTestApp({ config: { backupSchedule: daily("12:30") } });
+    const tick = createAutoBackupTask(ctx);
     expect(await tick()).toBeNull(); // 09:00 < 12:30
 
-    ctx.config.backupTime = "08:00";
+    ctx.config.backupSchedule = daily("08:00");
     const first = await tick();
     expect(first?.name).toBe("leave-flow-20261019-090000-daily.db");
     expect(await tick()).toBeNull();
 
     // 서버를 다시 켜도 오늘 자동 백업이 있으면 하지 않음
-    expect(await createDailyBackupTask(ctx)()).toBeNull();
+    expect(await createAutoBackupTask(ctx)()).toBeNull();
 
     setToday("2026-10-20");
     expect((await tick())?.name).toBe("leave-flow-20261020-090000-daily.db");
@@ -125,12 +203,12 @@ describe("자동 백업 (매일)", () => {
     const offline = path.join(home, "nas-offline");
     writeFileSync(offline, "x");
     const nas = path.join(offline, "leave-flow");
-    const { ctx, db } = await createTestApp({ config: { nasBackupDir: nas, backupTime: "08:00" } });
+    const { ctx, db } = await createTestApp({ config: { nasBackupDir: nas, backupSchedule: daily("08:00") } });
     let clock = Date.UTC(2026, 9, 19, 0, 0, 0);
     const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      const tick = createDailyBackupTask(ctx);
+      const tick = createAutoBackupTask(ctx);
       const first = await tick();
       expect(first?.name).toBe("leave-flow-20261019-090000-daily.db");
       expect(getValue<string>(db, SYSTEM_KEYS.lastBackupError, "")).toMatch(/^NAS 복사 실패/);
@@ -160,12 +238,12 @@ describe("자동 백업 (매일)", () => {
     const home = testConfig().homeDir;
     const offline = path.join(home, "nas-offline");
     writeFileSync(offline, "x");
-    const { ctx, db } = await createTestApp({ config: { nasBackupDir: path.join(offline, "nas"), backupTime: "08:00" } });
+    const { ctx, db } = await createTestApp({ config: { nasBackupDir: path.join(offline, "nas"), backupSchedule: daily("08:00") } });
     let clock = Date.UTC(2026, 9, 19, 0, 0, 0);
     const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      const tick = createDailyBackupTask(ctx);
+      const tick = createAutoBackupTask(ctx);
       await tick();
       clock += 61 * 60_000;
       expect(await tick()).toBeNull();
@@ -179,17 +257,17 @@ describe("자동 백업 (매일)", () => {
 
   it("서버를 다시 켰을 때 오늘 자동 백업이 로컬에만 있으면 NAS로 복사", async () => {
     const nas = path.join(testConfig().homeDir, "nas");
-    const { ctx } = await createTestApp({ config: { backupTime: "08:00" } });
+    const { ctx } = await createTestApp({ config: { backupSchedule: daily("08:00") } });
     // NAS 설정 전에 만든 오늘 자동 백업
-    const first = await createDailyBackupTask(ctx)();
+    const first = await createAutoBackupTask(ctx)();
     expect(first).not.toBeNull();
 
     ctx.config.nasBackupDir = nas;
-    expect(await createDailyBackupTask(ctx)()).toBeNull();
+    expect(await createAutoBackupTask(ctx)()).toBeNull();
     expect(existsSync(path.join(nas, first!.name))).toBe(true);
     expect(readdirSync(ctx.config.backupDir).filter(isBackupName)).toEqual([first!.name]);
     // 이미 NAS에 있으면 그대로
-    expect(await createDailyBackupTask(ctx)()).toBeNull();
+    expect(await createAutoBackupTask(ctx)()).toBeNull();
     expect(readdirSync(nas)).toEqual([first!.name]);
   });
 });

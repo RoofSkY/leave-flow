@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { nasBackupDirInput, type SystemInfo } from "@leave-flow/shared";
-import { saveConfigValue } from "../config.ts";
+import { backupScheduleInput, nasBackupDirInput, type SystemInfo } from "@leave-flow/shared";
+import { saveConfigValue, saveConfigValues } from "../config.ts";
 import type { AppContext } from "../context.ts";
 import { transaction } from "../db/index.ts";
 import { badRequest } from "../lib/errors.ts";
@@ -57,8 +57,7 @@ export function registerSystemRoutes(
       nasBackupDir: config.nasBackupDir,
       bootId,
       backupDir: config.backupDir,
-      backupTime: config.backupTime,
-      backupKeepDays: config.backupKeepDays,
+      backupSchedule: config.backupSchedule,
       updateFailure: state?.lastUpdateError ?? null,
     };
   });
@@ -100,6 +99,30 @@ export function registerSystemRoutes(
       );
     });
     return { nasBackupDir: dir };
+  });
+
+  // 설정 화면에서 자동 백업 방식·보관 일수 지정: config.json 에 저장, 재시작 없이 다음 확인(1분 안)부터 적용
+  app.put("/system/backup-schedule", async (req) => {
+    const schedule = parseInput(backupScheduleInput, req.body);
+    const before = ctx.config.backupSchedule;
+    saveConfigValues(ctx.config.homeDir, {
+      backupOnStart: schedule.onStart,
+      backupIntervalHours: schedule.intervalHours,
+      backupTimes: schedule.times,
+      // 예전 설정 키는 지움 (backupTimes 가 대신함)
+      backupTime: undefined,
+      backupKeepDays: schedule.keepDays,
+    });
+    ctx.config.backupSchedule = schedule;
+    transaction(ctx.db, () =>
+      writeAudit(
+        ctx.db,
+        clientIp(req),
+        { entity: "settings", action: "update", summary: "설정 변경: 자동 백업", before, after: schedule },
+        ctx.now(),
+      ),
+    );
+    return schedule;
   });
 
   app.get("/backups", async () => listBackups(ctx.config));

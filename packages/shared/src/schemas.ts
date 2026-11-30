@@ -306,6 +306,26 @@ export const nasBackupDirInput = z.object({
   ),
 });
 
+/** 자동 백업 방식 저장 */
+export const backupScheduleInput = z.object({
+  onStart: z.boolean(),
+  intervalHours: z
+    .number({ error: "백업 간격을 숫자로 입력하세요." })
+    .int("백업 간격은 정수로 입력하세요.")
+    .min(1, "백업 간격은 1~24시간으로 입력하세요.")
+    .max(24, "백업 간격은 1~24시간으로 입력하세요.")
+    .nullable(),
+  times: z
+    .array(timeString)
+    .max(24, "백업 시각은 24개까지 정할 수 있습니다.")
+    .transform((times) => [...new Set(times)].sort()),
+  keepDays: z
+    .number({ error: "보관 일수를 숫자로 입력하세요." })
+    .int("보관 일수는 정수로 입력하세요.")
+    .min(0, "보관 일수는 0~3650일로 입력하세요.")
+    .max(3650, "보관 일수는 0~3650일로 입력하세요."),
+});
+
 export const departmentInput = z.object({
   name: trimmed(50, "소속 이름").min(1, "소속 이름을 입력하세요."),
   sortOrder: z

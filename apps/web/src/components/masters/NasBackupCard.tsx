@@ -32,7 +32,7 @@ export function NasBackupCard() {
     <section className="card">
       <h2 className="section-title">NAS 백업 폴더</h2>
       <p className="settings-item-desc">
-        매일 자동 백업과 지금 백업 파일을 이 공유폴더에도 복사합니다. 저장할 때 그 폴더에 실제로 써 보고, 쓸 수 없으면
+        자동 백업과 지금 백업 파일을 이 공유폴더에도 복사합니다. 저장할 때 그 폴더에 실제로 써 보고, 쓸 수 없으면
         저장하지 않습니다. 비워 두고 저장하면 NAS 백업을 끕니다.
       </p>
       {system.isPending ? (

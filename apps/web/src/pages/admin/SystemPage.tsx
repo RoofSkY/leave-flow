@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { BackupFile, SystemInfo, UpdateCheckResult } from "@leave-flow/shared";
+import type { BackupFile, BackupSchedule, SystemInfo, UpdateCheckResult } from "@leave-flow/shared";
 import {
   Badge,
   Button,
@@ -28,7 +28,9 @@ const RESTART_POLL_MS = 1_500;
 const RESTART_TIMEOUT_MS = 3 * 60_000;
 
 const REASON_LABELS: Record<string, string> = {
-  daily: "자동",
+  daily: "자동 (시각)",
+  interval: "자동 (간격)",
+  startup: "자동 (시작)",
   manual: "수동",
   "pre-restore": "복구 전",
   "pre-update": "업데이트 전",
@@ -39,6 +41,16 @@ const REASON_LABELS: Record<string, string> = {
 function backupReason(name: string): string {
   const reason = /^leave-flow-\d{8}-\d{6}-([a-z]+(?:-[a-z]+)*)/.exec(name)?.[1];
   return reason ? (REASON_LABELS[reason] ?? reason) : "-";
+}
+
+/** "시작할 때 · 3시간마다 · 매일 09:00, 18:00 · 30일 보관" (모두 끄면 "끔") */
+function backupScheduleText(s: BackupSchedule): string {
+  const ways = [
+    s.onStart ? "시작할 때" : "",
+    s.intervalHours !== null ? `${s.intervalHours}시간마다` : "",
+    s.times.length ? `매일 ${s.times.join(", ")}` : "",
+  ].filter(Boolean);
+  return [ways.length ? ways.join(" · ") : "끔", s.keepDays > 0 ? `${s.keepDays}일 보관` : "지우지 않고 보관"].join(" · ");
 }
 
 function formatSize(bytes: number): string {
@@ -360,7 +372,7 @@ export function SystemPage() {
             <InfoList
               rows={[
                 ["최근 백업", data.lastBackupAt ? formatTimestamp(data.lastBackupAt) : <Muted>아직 없음</Muted>],
-                ["자동 백업", `매일 ${data.backupTime}, ${data.backupKeepDays}일 보관`],
+                ["자동 백업", backupScheduleText(data.backupSchedule)],
                 ["로컬 폴더", <span className="system-path">{data.backupDir}</span>],
                 [
                   "NAS 폴더",
@@ -432,7 +444,7 @@ export function SystemPage() {
           <Spinner />
         ) : backups.data && backups.data.length === 0 ? (
           <EmptyState title="백업 파일이 아직 없습니다.">
-            {data && <span>매일 {data.backupTime}에 자동으로 백업합니다. 지금 바로 만들려면 '지금 백업'을 누르세요.</span>}
+            {data && <span>자동 백업: {backupScheduleText(data.backupSchedule)}. 지금 바로 만들려면 '지금 백업'을 누르세요.</span>}
           </EmptyState>
         ) : backups.data ? (
           <div className="table-wrap">

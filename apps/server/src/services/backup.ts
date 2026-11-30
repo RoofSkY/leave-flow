@@ -13,7 +13,7 @@ import { writeAudit } from "./audit.ts";
 import { SYSTEM_KEYS, setValue } from "./settings.ts";
 
 /** 백업 사유 (파일 이름 끝에 붙음) */
-type BackupReason = "daily" | "manual" | "pre-restore" | "pre-update" | "pre-delete";
+type BackupReason = "daily" | "interval" | "startup" | "manual" | "pre-restore" | "pre-update" | "pre-delete";
 
 /** leave-flow-YYYYMMDD-HHMMSS[-사유][-번호].db */
 const NAME_RE = /^leave-flow-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:-([a-z]+(?:-[a-z]+)*))?(?:-(\d+))?\.db$/;
@@ -24,7 +24,7 @@ export const PENDING_RESTORE_NAME = "restore-pending.db";
 /** NAS 폴더 목록을 기다리는 최대 시간 (꺼져 있으면 Windows가 오래 기다림) */
 const NAS_LIST_TIMEOUT_MS = 8_000;
 /** 자동 백업 실패 후 다시 시도하기까지 */
-const DAILY_RETRY_MS = 60 * 60_000;
+const RETRY_MS = 60 * 60_000;
 
 interface ParsedBackupName {
   /** "YYYYMMDD" */
@@ -179,10 +179,11 @@ async function backupWithNasResult(
   return { file: { name, location: "local", size: statSync(file).size, modifiedAt: now }, nasError };
 }
 
-/** 보관 기간(backupKeepDays)보다 오래된 백업 삭제 (이름 규칙에 맞는 파일만). 반환: 지운 파일 이름 */
+/** 보관 일수(backupSchedule.keepDays, 0 = 지우지 않음)보다 오래된 백업 삭제 (이름 규칙에 맞는 파일만). 반환: 지운 파일 이름 */
 export async function pruneBackups(config: Config, today: string): Promise<string[]> {
-  if (config.backupKeepDays < 1) return [];
-  const cutoff = addDays(today, -config.backupKeepDays).replaceAll("-", "");
+  const keepDays = config.backupSchedule.keepDays;
+  if (keepDays < 1) return [];
+  const cutoff = addDays(today, -keepDays).replaceAll("-", "");
   const removed: string[] = [];
   for (const dir of [config.backupDir, config.nasBackupDir]) {
     if (!dir) continue;
@@ -408,16 +409,15 @@ export function applyPendingRestore(config: Config): boolean {
   return true;
 }
 
-/** 로컬 backups/ 에 있는 그날 자동 백업(daily) 이름 (오래된 것부터) */
-async function dailyBackupsOf(config: Config, today: string): Promise<string[]> {
-  const day = today.replaceAll("-", "");
+/** 로컬 backups/ 의 백업 (이름 규칙에 맞는 것, 만든 때 순) */
+async function localBackups(config: Config): Promise<{ name: string; at: string }[]> {
   const names = await readdir(config.backupDir).catch(() => [] as string[]);
   return names
-    .filter((n) => {
-      const p = parseBackupName(n);
-      return p?.day === day && p.reason === "daily";
+    .flatMap((name) => {
+      const p = parseBackupName(name);
+      return p ? [{ name, at: p.at }] : [];
     })
-    .sort();
+    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.name < b.name ? -1 : 1));
 }
 
 /** 이 백업 중 하나라도 NAS 폴더에 있는지 (NAS를 쓰지 않으면 true, 접근할 수 없으면 false) */
@@ -427,75 +427,97 @@ async function someOnNas(config: Config, names: string[]): Promise<boolean> {
   return names.some((n) => onNas.includes(n));
 }
 
+/** "YYYY-MM-DD HH:MM:SS" → 밀리초 (차이 계산용, 둘 다 같은 기준이면 됨) */
+const msOf = (at: string) => Date.parse(`${at.replace(" ", "T")}Z`);
+
+/** 오늘 지나간 백업 시각 중 가장 늦은 것 "YYYY-MM-DD HH:MM:00" (없으면 null) */
+function latestSlot(times: readonly string[], now: string): string | null {
+  const passed = times.filter((t) => t <= now.slice(11, 16));
+  return passed.length ? `${now.slice(0, 10)} ${passed[passed.length - 1]}:00` : null;
+}
+
 /**
- * 매분 확인하는 자동 백업 작업. backupTime 이 지났고 오늘 자동 백업이 없으면 실행
- * (PC가 그 시각에 꺼져 있었어도 켜진 뒤 바로 따라잡음). 반환: 실행했으면 백업 파일.
- * NAS 복사에 실패하면(NAS 재시작·절전 등) 그날 안에 DAILY_RETRY_MS 마다 NAS 복사만 다시 함.
- * 서버를 다시 켰을 때 오늘 자동 백업이 로컬에만 있고 NAS에 없어도 NAS로 복사.
+ * 매분 확인하는 자동 백업 작업 (config.backupSchedule, 여러 방식을 함께 켤 수 있음). 반환: 실행했으면 백업 파일.
+ * - 시작할 때마다(onStart): 이 작업을 만든 뒤 첫 확인 때 한 번
+ * - 일정 시각마다(times): 오늘 지나간 가장 늦은 시각 뒤에 만든 백업이 없으면 (PC가 그 시각에 꺼져 있었어도 켜진 뒤 따라잡음)
+ * - 일정 시간마다(intervalHours): 마지막 백업(수동 등 모든 백업)에서 그 시간이 지났으면
+ * 백업에 실패하면 RETRY_MS 뒤 다시. NAS 복사에 실패하면(NAS 재시작·절전 등) RETRY_MS 마다 NAS 복사만 다시 함.
+ * 서버를 다시 켰을 때 그 시각 백업이 로컬에만 있고 NAS에 없어도 NAS로 복사.
  */
-export function createDailyBackupTask(ctx: AppContext): () => Promise<BackupFile | null> {
-  let doneDay: string | null = null;
+export function createAutoBackupTask(ctx: AppContext): () => Promise<BackupFile | null> {
+  // 설정 화면에서 켠 "시작할 때마다"는 다음 시작부터
+  let startupDue = ctx.config.backupSchedule.onStart;
   let failedAt = 0;
   let running = false;
-  /** 로컬에는 만들었지만 NAS 복사가 끝나지 않은 그날 자동 백업 */
-  let nasPending: { day: string; name: string } | null = null;
+  /** 로컬에는 만들었지만 NAS 복사가 끝나지 않은 자동 백업 */
+  let nasPending: string | null = null;
   let nasFailedAt = 0;
+  /** NAS에 있는지 이미 확인한 시각 (매분 NAS 폴더를 읽지 않게) */
+  let nasCheckedSlot: string | null = null;
 
-  /** NAS 복사만 다시. 성공하면 그날 자동 백업 끝 */
-  const retryNasCopy = async (pending: { day: string; name: string }) => {
-    if (!existsSync(path.join(ctx.config.backupDir, pending.name))) {
-      // 로컬 백업이 지워졌으면 다음 확인 때 새로 만듦
+  /** NAS 복사만 다시 */
+  const retryNasCopy = async (name: string) => {
+    if (!existsSync(path.join(ctx.config.backupDir, name))) {
       nasPending = null;
       return;
     }
-    const nasError = await copyToNas(ctx.config, pending.name);
+    const nasError = await copyToNas(ctx.config, name);
     transaction(ctx.db, () => setValue(ctx.db, SYSTEM_KEYS.lastBackupError, nasError));
     if (nasError) {
+      nasPending = name;
       nasFailedAt = Date.now();
-      console.error(`[backup] 자동 백업 ${nasError} (${DAILY_RETRY_MS / 60_000}분 뒤 다시 시도)`);
+      console.error(`[backup] 자동 백업 ${nasError} (${RETRY_MS / 60_000}분 뒤 다시 시도)`);
       return;
     }
     nasPending = null;
     nasFailedAt = 0;
-    doneDay = pending.day;
   };
 
   return async () => {
+    if (running || (failedAt && Date.now() - failedAt < RETRY_MS)) return null;
+    const { config } = ctx;
+    const schedule = config.backupSchedule;
     const now = ctx.now();
-    const today = now.slice(0, 10);
-    if (running || doneDay === today || now.slice(11, 16) < ctx.config.backupTime) return null;
-    if (nasPending && (nasPending.day !== today || !ctx.config.nasBackupDir)) nasPending = null;
-    if (nasPending) {
-      if (Date.now() - nasFailedAt < DAILY_RETRY_MS) return null;
-    } else if (failedAt && Date.now() - failedAt < DAILY_RETRY_MS) {
-      return null;
-    }
+    if (!config.nasBackupDir) nasPending = null;
     running = true;
     try {
-      if (nasPending) {
-        await retryNasCopy(nasPending);
-        return null;
-      }
-      const existing = await dailyBackupsOf(ctx.config, today);
-      if (existing.length > 0) {
-        if (await someOnNas(ctx.config, existing)) {
-          doneDay = today;
+      const backups = await localBackups(config);
+      const slot = latestSlot(schedule.times, now);
+      const sinceSlot = slot === null ? [] : backups.filter((b) => b.at >= slot);
+      const last = backups[backups.length - 1];
+      const reason: BackupReason | null = startupDue
+        ? "startup"
+        : slot !== null && sinceSlot.length === 0
+          ? "daily"
+          : schedule.intervalHours !== null &&
+              (!last || msOf(now) - msOf(last.at) >= schedule.intervalHours * 60 * 60_000)
+            ? "interval"
+            : null;
+
+      if (reason) {
+        const { file, nasError } = await backupWithNasResult(ctx, reason, {});
+        failedAt = 0;
+        startupDue = false;
+        nasCheckedSlot = slot;
+        if (nasError) {
+          nasPending = file.name;
+          nasFailedAt = Date.now();
+          console.error(`[backup] 자동 백업 ${nasError} (${RETRY_MS / 60_000}분 뒤 다시 시도)`);
         } else {
-          nasPending = { day: today, name: existing[existing.length - 1]! };
-          await retryNasCopy(nasPending);
+          nasPending = null;
         }
+        return file;
+      }
+
+      // 서버를 다시 켰을 때: 그 시각 뒤 백업이 로컬에만 있으면 NAS로 바로 복사
+      if (slot !== null && slot !== nasCheckedSlot && !nasPending && config.nasBackupDir) {
+        nasCheckedSlot = slot;
+        const names = sinceSlot.map((b) => b.name);
+        if (!(await someOnNas(config, names))) await retryNasCopy(names[names.length - 1]!);
         return null;
       }
-      const { file, nasError } = await backupWithNasResult(ctx, "daily", {});
-      failedAt = 0;
-      if (nasError) {
-        nasPending = { day: today, name: file.name };
-        nasFailedAt = Date.now();
-        console.error(`[backup] 자동 백업 ${nasError} (${DAILY_RETRY_MS / 60_000}분 뒤 다시 시도)`);
-      } else {
-        doneDay = today;
-      }
-      return file;
+      if (nasPending && Date.now() - nasFailedAt >= RETRY_MS) await retryNasCopy(nasPending);
+      return null;
     } catch (err) {
       failedAt = Date.now();
       console.error(`[backup] 자동 백업 실패: ${errText(err)}`);
@@ -507,12 +529,11 @@ export function createDailyBackupTask(ctx: AppContext): () => Promise<BackupFile
 }
 
 /**
- * 매일 config.backupTime 에 DB 백업 (로컬 backups/ + NAS), config.backupKeepDays 보다 오래된 백업 삭제.
- * PC가 그 시각에 꺼져 있었으면 서버 시작 후 오늘 백업이 없을 때 바로 실행.
+ * 자동 백업 (config.backupSchedule) 과 보관 일수보다 오래된 백업 삭제. 매분 확인, 첫 확인은 시작 20초 뒤.
  * 반환: 타이머를 정리하는 함수.
  */
 export function startBackupScheduler(ctx: AppContext): () => void {
-  const tick = createDailyBackupTask(ctx);
+  const tick = createAutoBackupTask(ctx);
   const first = setTimeout(() => void tick(), 20_000);
   const timer = setInterval(() => void tick(), 60_000);
   first.unref();
