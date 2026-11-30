@@ -1180,8 +1180,9 @@ describe("부여 후 기간 잔여 초과 경고", () => {
     const s = await compSetup();
     insertGrant(s.db, { employeeId: s.emp, leaveTypeId: s.comp, grantDate: "2026-11-01", minutes: 480 });
     expect(s.messages(await s.createOk(s.day("2027-02-01")))).toEqual([]);
+    // 11-20에 보면 그 부여에서 2027-02-01 몫까지 가져가므로 그날 이미 부족
     expect(s.messages(await s.createOk(s.day("2026-11-20")))).toEqual([
-      "보상 잔여가 부족합니다. (2027.02.01. 기준 신청 후 잔여 -1일)",
+      "보상 잔여가 부족합니다. (2026.11.20. 기준 신청 후 잔여 -1일)",
     ]);
 
     // 부여가 소멸한 뒤(2027-06-01)의 휴가원은 이번 휴가원과 관계없이 부족 → 이번 휴가원에는 경고 없음

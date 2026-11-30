@@ -307,7 +307,8 @@ interface Lot {
  * 부여 후 기간 소멸.
  * 부여(기존 잔여 입력은 기준일자에 받은 것으로 봄)마다 쓸 수 있는 기간이 있고, 사용은 그날 쓸 수 있는 부여 중
  * 먼저 소멸하는 것부터 씀. 쓸 수 있는 부여가 모자라면 모자란 만큼 빚으로 두고 다음 부여에서 먼저 갚음.
- * 기준일(asOf)에 쓸 수 있는 부여의 양 = 부여, 그 부여에서 쓴 양(기준일 뒤에 신청해 둔 휴가 포함, 그 해 말까지) + 빚 = 사용.
+ * 기준일(asOf)에 쓸 수 있는 부여의 양 = 부여, 그 부여에서 쓴 양(기준일 뒤에 신청해 둔 휴가 포함, 그 해 말까지.
+ * 그 부여가 해를 넘겨 이어지면 그 소멸일까지) + 빚 = 사용.
  * 기존 잔여 입력은 그 연도 안이면 기준일자 전 날짜에도 쓸 수 있는 부여로 봄 (연도별처럼 그 연도의 잔여).
  * 빚 = 기준일까지 쌓인 빚(기준일 뒤 부여에서 갚게 되더라도 기준일에는 남아 있음)
  *    + 기준일 뒤에 생긴 빚 중 기준일 뒤 부여가 먼저 생긴 것부터 갚고 남은 것.
@@ -323,9 +324,17 @@ function grantPeriodTotals(
   usages: readonly BalanceUsage[],
   leaveDate: boolean,
 ): TypeTotals {
-  const horizon = `${yearOf(asOf)}-12-31`;
   /** 같은 연도에 기존 잔여 입력이 있으면 그 기준일자까지의 부여·사용은 이미 들어 있음 */
   const covered = (d: string) => openings.some((o) => o.year === yearOf(d) && d <= o.baseDate);
+  // 보는 범위: 그 해 말까지. 기준일에 쓸 수 있는 부여가 해를 넘겨 이어지면 그 소멸일까지
+  // (예: 12-22~1-15 휴가는 해를 넘긴 날도 그 부여에서 쓰므로 이번 사용·잔여에 들어감)
+  const aliveExpiries = [
+    ...openings
+      .filter((o) => o.baseDate <= asOf || o.year === yearOf(asOf))
+      .map((o) => grantExpiryDate(o.baseDate, validMonths)),
+    ...grants.filter((g) => g.grantDate <= asOf && !covered(g.grantDate)).map((g) => grantExpiryDate(g.grantDate, validMonths)),
+  ].filter((e) => e >= asOf);
+  const horizon = [`${yearOf(asOf)}-12-31`, ...aliveExpiries].sort().at(-1)!;
 
   const lots: Lot[] = [];
   type Event = { date: string; order: number; lot?: Lot; minutes?: number; current?: boolean };

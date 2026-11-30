@@ -275,6 +275,22 @@ describe("부여 후 기간이 지나면 소멸", () => {
     expect(july).toMatchObject({ grantedMinutes: 120, usedMinutes: 0, remainingMinutes: 120 });
   });
 
+  it("해를 넘기는 휴가: 기준일에 쓸 수 있는 부여의 소멸일까지는 다음 해 사용도 그 부여에서 씀", () => {
+    const year12: BalanceTypeInfo = { ...comp6, validMonths: 12 };
+    const day = 480;
+    // 12-22~12-31 7일 + 1월 10일 (휴가원 하나 = current)
+    const dates = ["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31",
+      "2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08", "2027-01-11", "2027-01-12", "2027-01-13",
+      "2027-01-14", "2027-01-15"];
+    const leave = { leaveTypeId: 5, minutesByYear: {}, byDate: dates.map((date) => ({ date, minutes: day })), current: true };
+    // 2026-11-30 부여 15일 (2027-11-29까지): 17일 모두 이 부여에서 → 2일 부족
+    const r = computeBalances(2026, [year12], [grant("2026-11-30", 15 * day)], [], [leave], { date: "2026-12-22" })[0]!;
+    expect(r).toMatchObject({ grantedMinutes: 15 * day, usedMinutes: 17 * day, remainingMinutes: -2 * day, currentMinutes: 17 * day });
+    // 2026-01-07 부여 15일 (2027-01-06까지): 12월 7일 + 1월 4~6일 3일만 이 부여에서, 그 뒤는 그 날짜로 볼 때
+    const old = computeBalances(2026, [year12], [grant("2026-01-07", 15 * day)], [], [leave], { date: "2026-12-22" })[0]!;
+    expect(old).toMatchObject({ usedMinutes: 10 * day, remainingMinutes: 5 * day, currentMinutes: 10 * day });
+  });
+
   it("사용은 먼저 사라질 부여부터, 모자라면 다음 부여에서 먼저 갚음", () => {
     const grants = [grant("2026-01-10", 120), grant("2026-03-01", 300)];
     const usages = [use("2026-03-10", 180)]; // 01-10 부여 120 + 03-01 부여 60
@@ -391,11 +407,12 @@ describe("부여 후 기간이 지나면 소멸", () => {
     );
   });
 
-  it("연도만 주면 올해는 오늘, 지난해는 12/31 기준. 기준일 뒤에 신청해 둔 그 해 휴가도 사용에 넣음", () => {
+  it("연도만 주면 올해는 오늘, 지난해는 12/31 기준. 기준일 뒤에 신청해 둔 휴가도 사용에 넣음 (해를 넘겨도 그 부여 소멸일까지)", () => {
     const grants = [grant("2026-09-01", 300)];
     const usages = [use("2026-11-02", 120), use("2027-01-05", 60)];
     const now = computeBalances(2026, [comp6], grants, [], usages, { today: "2026-10-20" })[0]!;
-    expect(now).toMatchObject({ asOf: "2026-10-20", grantedMinutes: 300, usedMinutes: 120, remainingMinutes: 180 });
+    // 09-01 부여는 2027-02-28까지라 2027-01-05 사용도 이 부여에서 씀
+    expect(now).toMatchObject({ asOf: "2026-10-20", grantedMinutes: 300, usedMinutes: 180, remainingMinutes: 120 });
     const last = computeBalances(2025, [comp6], grants, [], usages, { today: "2026-10-20" })[0]!;
     expect(last).toMatchObject({ asOf: "2025-12-31", grantedMinutes: 0, remainingMinutes: 0 });
   });
