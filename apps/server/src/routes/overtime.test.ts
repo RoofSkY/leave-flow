@@ -24,6 +24,9 @@ async function setup() {
   return { ...t, hong, kim, agent1, agent2, comp, special };
 }
 
+/** generalBody 의 근무일 = 일반 시간외근무 적립의 부여일 */
+const WORK_DATE = "2026-10-10";
+
 /** 대상 전원이 같은 적립 종류 (대상자마다 다르게 하려면 over.targets) */
 function generalBody(employeeIds: number[], leaveTypeId: number, over: Record<string, unknown> = {}) {
   return {
@@ -103,14 +106,14 @@ function audits(t: TestApp, id: number) {
 }
 
 describe("일반 시간외근무", () => {
-  it("저장: 미제출·미적립, 대상은 입력 순서대로 이름 기록", async () => {
+  it("저장: 미제출이지만 바로 적립 (부여일 = 근무일), 대상은 입력 순서대로 이름 기록", async () => {
     const t = await setup();
     const res = await post<OvertimeRequest>(t, "/api/overtime", generalBody([t.kim, t.hong], t.comp));
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({
       kind: "general",
       submittedOn: null,
-      accrued: false,
+      accrued: true,
       status: "active",
       minutes: 150,
       cumulativeNote: "누적 메모",
@@ -125,10 +128,13 @@ describe("일반 시간외근무", () => {
       { leave_type_id: t.comp },
       { leave_type_id: t.comp },
     ]);
-    expect(overtimeGrants(t, res.body.id)).toEqual([]);
-    expect(granted(t, t.hong, t.comp)).toBe(0);
+    expect(overtimeGrants(t, res.body.id)).toEqual([
+      { employee_id: t.kim, leave_type_id: t.comp, grant_date: WORK_DATE, minutes: 150, source: "overtime" },
+      { employee_id: t.hong, leave_type_id: t.comp, grant_date: WORK_DATE, minutes: 150, source: "overtime" },
+    ]);
+    expect(granted(t, t.hong, t.comp)).toBe(150);
     const log = audits(t, res.body.id);
-    expect(log.map((a) => a.action)).toEqual(["create"]);
+    expect(log.map((a) => a.action)).toEqual(["create", "accrue"]);
     expect(log[0]!.summary).toContain("김철수, 홍길동");
     expect(log[0]!.employee_id).toBeNull();
     expect(log[0]!.at).toBe(`${TEST_TODAY} 09:00:00`);
@@ -157,15 +163,15 @@ describe("일반 시간외근무", () => {
     expect(queryAll(t.db, "SELECT * FROM audit_logs")).toEqual([]);
   });
 
-  it("첫 출력 때 제출일 = 오늘로 고정하고 적립, 다시 출력해도 중복 적립 없음", async () => {
+  it("첫 출력 때 제출일 = 오늘로 고정 (적립은 저장 때 이미 함), 다시 출력해도 중복 적립 없음", async () => {
     const t = await setup();
     const { body: created } = await post<OvertimeRequest>(t, "/api/overtime", generalBody([t.hong, t.kim], t.comp));
 
-    // 미리보기는 기록·적립 안 함
+    // 미리보기는 기록 안 함
     const preview = await get<OvertimePrintData>(t, `/api/overtime/${created.id}/print-data`);
     expect(preview.body).toMatchObject({ submitDate: TEST_TODAY, year: 2026 });
     expect(preview.body.request.submittedOn).toBeNull();
-    expect(overtimeGrants(t, created.id)).toEqual([]);
+    expect(overtimeGrants(t, created.id)).toHaveLength(2);
 
     const first = await post<OvertimePrintData>(t, `/api/overtime/${created.id}/print`);
     expect(first.status).toBe(200);
@@ -177,12 +183,13 @@ describe("일반 시간외근무", () => {
     });
     expect(first.body.request.targets.map((x) => x.leaveTypeId)).toEqual([t.comp, t.comp]);
     expect(overtimeGrants(t, created.id)).toEqual([
-      { employee_id: t.hong, leave_type_id: t.comp, grant_date: TEST_TODAY, minutes: 150, source: "overtime" },
-      { employee_id: t.kim, leave_type_id: t.comp, grant_date: TEST_TODAY, minutes: 150, source: "overtime" },
+      { employee_id: t.hong, leave_type_id: t.comp, grant_date: WORK_DATE, minutes: 150, source: "overtime" },
+      { employee_id: t.kim, leave_type_id: t.comp, grant_date: WORK_DATE, minutes: 150, source: "overtime" },
     ]);
     expect(granted(t, t.hong, t.comp)).toBe(150);
     const balances = await get<BalanceRow[]>(t, `/api/balances?employeeId=${t.kim}&year=2026`);
     expect(balances.body.find((b) => b.leaveTypeId === t.comp)?.remainingMinutes).toBe(150);
+    // 출력은 제출만 (다시 적립하지 않음)
     expect(audits(t, created.id).map((a) => a.action)).toEqual(["create", "accrue", "print"]);
     expect(audits(t, created.id)[1]!.summary).toContain("보상휴가 적립");
 
@@ -196,16 +203,25 @@ describe("일반 시간외근무", () => {
     expect(audits(t, created.id).map((a) => a.action)).toEqual(["create", "accrue", "print", "print"]);
   });
 
-  it("누적 종류는 다음 해에도 쌓이고, 제출 연도가 출력 연도", async () => {
+  it("부여일은 근무일 (해를 넘겨 제출해도 근무한 해에 적립), 출력 연도는 제출 연도", async () => {
     const t = await setup();
     t.setToday("2026-12-31");
-    const { body } = await post<OvertimeRequest>(t, "/api/overtime", generalBody([t.hong], t.comp));
+    const { body } = await post<OvertimeRequest>(
+      t,
+      "/api/overtime",
+      generalBody([t.hong], t.comp, { workStartAt: "2026-12-30T19:00", workEndAt: "2026-12-30T21:30" }),
+    );
     t.setToday("2027-01-02");
     const printed = await post<OvertimePrintData>(t, `/api/overtime/${body.id}/print`);
     expect(printed.body).toMatchObject({ submitDate: "2027-01-02", year: 2027 });
-    expect(granted(t, t.hong, t.comp, 2026)).toBe(0);
+    expect(overtimeGrants(t, body.id).map((g) => g.grant_date)).toEqual(["2026-12-30"]);
+    expect(granted(t, t.hong, t.comp, 2026)).toBe(150);
     expect(granted(t, t.hong, t.comp, 2027)).toBe(150);
-    expect(granted(t, t.hong, t.comp, 2028)).toBe(150);
+    expect(audits(t, body.id).find((a) => a.action === "accrue")!.summary).toContain("(부여일 2026.12.30.)");
+
+    // 제출 뒤 근무일을 고치면 부여일도 따라감
+    await put(t, `/api/overtime/${body.id}`, generalBody([t.hong], t.comp, { workStartAt: "2026-12-29T19:00", workEndAt: "2026-12-29T21:30" }));
+    expect(overtimeGrants(t, body.id).map((g) => g.grant_date)).toEqual(["2026-12-29"]);
   });
 
   it("제출 후 수정하면 적립도 함께 수정 (제출일 유지, 종류를 바꾸면 바꾼 종류로)", async () => {
@@ -221,7 +237,7 @@ describe("일반 시간외근무", () => {
     expect(res.body).toMatchObject({ submittedOn: TEST_TODAY, accrued: true, minutes: 200 });
     expect(res.body.targets.map((x) => x.leaveTypeId)).toEqual([other]);
     expect(overtimeGrants(t, created.id)).toEqual([
-      { employee_id: t.hong, leave_type_id: other, grant_date: TEST_TODAY, minutes: 200, source: "overtime" },
+      { employee_id: t.hong, leave_type_id: other, grant_date: WORK_DATE, minutes: 200, source: "overtime" },
     ]);
     expect(granted(t, t.hong, other)).toBe(200);
     expect(granted(t, t.hong, t.comp)).toBe(0);
@@ -262,13 +278,16 @@ describe("일반 시간외근무", () => {
     expect(readded.body.targets.map((x) => x.employeeName)).toEqual(["김영희", "홍길순"]);
   });
 
-  it("미제출 상태에서 수정해도 적립 없음", async () => {
+  it("미제출 상태에서 수정해도 적립을 함께 수정 (제출일은 그대로 없음)", async () => {
     const t = await setup();
     const { body: created } = await post<OvertimeRequest>(t, "/api/overtime", generalBody([t.hong], t.comp));
     const res = await put<OvertimeRequest>(t, `/api/overtime/${created.id}`, generalBody([t.kim], t.comp, { minutes: 60 }));
-    expect(res.body).toMatchObject({ accrued: false, submittedOn: null, minutes: 60 });
+    expect(res.body).toMatchObject({ accrued: true, submittedOn: null, minutes: 60 });
     expect(res.body.targets.map((x) => x.employeeName)).toEqual(["김철수"]);
-    expect(overtimeGrants(t, created.id)).toEqual([]);
+    expect(overtimeGrants(t, created.id)).toEqual([
+      { employee_id: t.kim, leave_type_id: t.comp, grant_date: WORK_DATE, minutes: 60, source: "overtime" },
+    ]);
+    expect(granted(t, t.hong, t.comp)).toBe(0);
   });
 
   it("취소하면 적립 회수, 복구하면 다시 적립", async () => {
@@ -301,22 +320,23 @@ describe("일반 시간외근무", () => {
     expect(restored.body).toMatchObject({ status: "active", cancelledAt: null, accrued: true });
     expect(restored.body.targets.map((x) => x.leaveTypeId)).toEqual([t.comp]);
     expect(overtimeGrants(t, created.id)).toEqual([
-      { employee_id: t.hong, leave_type_id: t.comp, grant_date: TEST_TODAY, minutes: 150, source: "overtime" },
+      { employee_id: t.hong, leave_type_id: t.comp, grant_date: WORK_DATE, minutes: 150, source: "overtime" },
     ]);
     expect(granted(t, t.hong, t.comp)).toBe(150);
     expect(audits(t, created.id).slice(-2).map((a) => a.action)).toEqual(["restore", "accrue"]);
     expect((await post(t, `/api/overtime/${created.id}/restore`)).status).toBe(409);
   });
 
-  it("미제출 신청서는 취소·복구해도 적립 없음", async () => {
+  it("미제출 신청서도 취소하면 적립 회수, 복구하면 다시 적립 (제출일은 그대로 없음)", async () => {
     const t = await setup();
     const { body: created } = await post<OvertimeRequest>(t, "/api/overtime", generalBody([t.hong], t.comp));
     await post(t, `/api/overtime/${created.id}/cancel`);
-    expect(audits(t, created.id).at(-1)!.summary).not.toContain("적립 회수");
-    const restored = await post<OvertimeRequest>(t, `/api/overtime/${created.id}/restore`);
-    expect(restored.body).toMatchObject({ status: "active", accrued: false, submittedOn: null });
+    expect(audits(t, created.id).at(-1)!.summary).toContain("적립 회수");
     expect(overtimeGrants(t, created.id)).toEqual([]);
-    expect(audits(t, created.id).map((a) => a.action)).toEqual(["create", "cancel", "restore"]);
+    const restored = await post<OvertimeRequest>(t, `/api/overtime/${created.id}/restore`);
+    expect(restored.body).toMatchObject({ status: "active", accrued: true, submittedOn: null });
+    expect(overtimeGrants(t, created.id)).toHaveLength(1);
+    expect(audits(t, created.id).map((a) => a.action)).toEqual(["create", "accrue", "cancel", "restore", "accrue"]);
   });
 
   it("입력 오류는 400", async () => {
@@ -648,8 +668,8 @@ describe("대상자마다 다른 적립 종류 (직원용·요원용 대체휴�
 
     await post(t, `/api/overtime/${created.id}/print`);
     expect(overtimeGrants(t, created.id)).toEqual([
-      { employee_id: t.hong, leave_type_id: t.staffComp, grant_date: TEST_TODAY, minutes: 150, source: "overtime" },
-      { employee_id: t.agent1, leave_type_id: t.agentComp, grant_date: TEST_TODAY, minutes: 150, source: "overtime" },
+      { employee_id: t.hong, leave_type_id: t.staffComp, grant_date: WORK_DATE, minutes: 150, source: "overtime" },
+      { employee_id: t.agent1, leave_type_id: t.agentComp, grant_date: WORK_DATE, minutes: 150, source: "overtime" },
     ]);
     expect(
       queryAll(t.db, "SELECT employee_id, leave_type_id FROM overtime_targets ORDER BY sort_order").map((r) => [
@@ -678,27 +698,20 @@ describe("대상자마다 다른 적립 종류 (직원용·요원용 대체휴�
     expect(queryAll(t.db, "SELECT * FROM overtime_requests")).toEqual([]);
   });
 
-  it("저장 뒤 구분이 바뀌어 고른 종류가 적용되지 않으면 첫 출력 400 (제출·적립 안 됨), 이미 적립된 대상자는 수정 가능", async () => {
+  it("저장 뒤 구분이 바뀌어 고른 종류가 적용되지 않아도 이미 적립된 대상자는 출력·수정 가능", async () => {
     const t = await multiSetup();
-    const { body: created } = await post<OvertimeRequest>(t, "/api/overtime", pairsBody([[t.hong, t.staffComp]]));
-    const { body: submitted } = await post<OvertimeRequest>(t, "/api/overtime", pairsBody([[t.kim, t.staffComp]]));
-    await post(t, `/api/overtime/${submitted.id}/print`);
-    execute(t.db, "UPDATE employees SET category = '' WHERE id IN (?, ?)", [t.hong, t.kim]);
+    const { body: created } = await post<OvertimeRequest>(t, "/api/overtime", pairsBody([[t.kim, t.staffComp]]));
+    execute(t.db, "UPDATE employees SET category = '' WHERE id = ?", [t.kim]);
 
-    const printed = await post(t, `/api/overtime/${created.id}/print`);
-    expect(printed.status).toBe(400);
-    expect(printed.body.error).toBe(
-      "고른 휴가 종류가 적용되지 않는 직원이 있습니다: 홍길동(대체휴가(직원) 적용 안 됨). 신청서를 수정해 종류를 다시 고르거나 관리 > 휴가 종류의 적용 대상을 확인하세요.",
-    );
-    expect(overtimeGrants(t, created.id)).toEqual([]);
-    expect(queryAll(t.db, "SELECT submitted_on FROM overtime_requests WHERE id = ?", [created.id])).toEqual([
-      { submitted_on: null },
-    ]);
+    // 출력은 제출일만 정함 (적립은 저장 때 이미 함)
+    const printed = await post<OvertimePrintData>(t, `/api/overtime/${created.id}/print`);
+    expect(printed.status).toBe(200);
+    expect(printed.body.request.submittedOn).toBe(TEST_TODAY);
 
-    const updated = await put(t, `/api/overtime/${submitted.id}`, pairsBody([[t.kim, t.staffComp]], { minutes: 200 }));
+    const updated = await put(t, `/api/overtime/${created.id}`, pairsBody([[t.kim, t.staffComp]], { minutes: 200 }));
     expect(updated.status).toBe(200);
-    expect(overtimeGrants(t, submitted.id)).toEqual([
-      { employee_id: t.kim, leave_type_id: t.staffComp, grant_date: TEST_TODAY, minutes: 200, source: "overtime" },
+    expect(overtimeGrants(t, created.id)).toEqual([
+      { employee_id: t.kim, leave_type_id: t.staffComp, grant_date: WORK_DATE, minutes: 200, source: "overtime" },
     ]);
   });
 });

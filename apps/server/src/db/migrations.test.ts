@@ -1,6 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { formatPeriod } from "@leave-flow/shared";
 import { describe, expect, it } from "vitest";
 import { execute, openDatabase, queryAll } from "./index.ts";
 
@@ -40,7 +41,7 @@ describe("마이그레이션 v5 reset_auto_holidays", () => {
     }
   });
 
-  it("지울 공휴일이 없으면 변경 이력도 남기지 않음", () => {
+  it("지울 공휴일이 없으면 변경 이력도 남기지 않음 (v5)", () => {
     const file = path.join(mkdtempSync(path.join(os.tmpdir(), "leave-flow-migration-")), "leave-flow.db");
     let db = openDatabase(file);
     execute(db, "DELETE FROM schema_migrations WHERE version = 5");
@@ -49,6 +50,145 @@ describe("마이그레이션 v5 reset_auto_holidays", () => {
     try {
       expect(queryAll(db, "SELECT version FROM schema_migrations WHERE version = 5")).toHaveLength(1);
       expect(queryAll(db, "SELECT id FROM audit_logs")).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("마이그레이션 v8 overtime_grant_date_work_date", () => {
+  it("일반 시간외근무 적립의 부여일만 근무일로 옮김 (요원·시상·직접 부여는 그대로)", () => {
+    const file = path.join(mkdtempSync(path.join(os.tmpdir(), "leave-flow-migration-")), "leave-flow.db");
+    let db = openDatabase(file);
+    const emp = Number(
+      execute(db, "INSERT INTO employees (name, created_at, updated_at) VALUES ('홍길동', 'x', 'x')").lastInsertRowid,
+    );
+    const type = Number(
+      execute(
+        db,
+        "INSERT INTO leave_types (name, balance_mode, created_at, updated_at) VALUES ('대체휴가', 'cumulative', 'x', 'x')",
+      ).lastInsertRowid,
+    );
+    const overtime = (kind: string, workStartAt: string | null, submittedOn: string | null, paidOn: string | null) =>
+      Number(
+        execute(
+          db,
+          `INSERT INTO overtime_requests (kind, work_start_at, work_end_at, minutes, category, submitted_on, paid_on,
+             created_at, updated_at) VALUES (?, ?, ?, 120, 'special_work', ?, ?, 'x', 'x')`,
+          [kind, workStartAt, workStartAt, submittedOn, paidOn],
+        ).lastInsertRowid,
+      );
+    const grant = (date: string, source: string, overtimeId: number | null) =>
+      execute(
+        db,
+        `INSERT INTO leave_grants (employee_id, leave_type_id, grant_date, minutes, note, source, overtime_request_id,
+           created_at, updated_at) VALUES (?, ?, ?, 120, '', ?, ?, 'x', 'x')`,
+        [emp, type, date, source, overtimeId],
+      );
+    grant("2026-11-27", "overtime", overtime("general", "2026-11-26T19:00", "2026-11-27", null));
+    grant("2026-11-30", "overtime", overtime("general", "2025-12-23T19:00", "2026-11-30", null));
+    grant("2026-10-15", "overtime", overtime("soldier", null, null, "2026-10-15"));
+    grant("2026-01-01", "manual", null);
+    // v7 까지만 적용된 DB처럼 만든 뒤 다시 열어 v8 을 적용
+    execute(db, "DELETE FROM schema_migrations WHERE version = 8");
+    db.close();
+    db = openDatabase(file);
+    try {
+      expect(queryAll(db, "SELECT grant_date, source FROM leave_grants ORDER BY id").map((r) => ({ ...r }))).toEqual([
+        { grant_date: "2026-11-26", source: "overtime" },
+        { grant_date: "2025-12-23", source: "overtime" },
+        { grant_date: "2026-10-15", source: "overtime" },
+        { grant_date: "2026-01-01", source: "manual" },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("마이그레이션 v9 overtime_accrue_on_save", () => {
+  it("적립되지 않은 신청 상태 일반 신청서를 근무일로 적립 (취소·이미 적립·영구 삭제된 직원은 그대로), 변경 이력 1줄", () => {
+    const file = path.join(mkdtempSync(path.join(os.tmpdir(), "leave-flow-migration-")), "leave-flow.db");
+    let db = openDatabase(file);
+    const employee = (name: string, deleted = 0) =>
+      Number(
+        execute(db, "INSERT INTO employees (name, deleted, created_at, updated_at) VALUES (?, ?, 'x', 'x')", [name, deleted])
+          .lastInsertRowid,
+      );
+    const hong = employee("홍길동");
+    const kim = employee("김철수");
+    const gone = employee("삭제됨", 1);
+    const type = Number(
+      execute(
+        db,
+        "INSERT INTO leave_types (name, balance_mode, created_at, updated_at) VALUES ('대체휴가', 'cumulative', 'x', 'x')",
+      ).lastInsertRowid,
+    );
+    const overtime = (start: string, end: string, status: string, targets: [number, number][]) => {
+      const id = Number(
+        execute(
+          db,
+          `INSERT INTO overtime_requests (kind, work_start_at, work_end_at, minutes, category, status, created_at, updated_at)
+           VALUES ('general', ?, ?, 120, 'special_work', ?, 'x', 'x')`,
+          [start, end, status],
+        ).lastInsertRowid,
+      );
+      targets.forEach(([employeeId, minutes], i) =>
+        execute(
+          db,
+          `INSERT INTO overtime_targets (overtime_request_id, employee_id, employee_name, minutes, sort_order, leave_type_id)
+           VALUES (?, ?, 'x', ?, ?, ?)`,
+          [id, employeeId, minutes, i, type],
+        ),
+      );
+      return id;
+    };
+    const pending = overtime("2026-11-26T19:00", "2026-11-26T21:00", "active", [[kim, 120], [gone, 120], [hong, 120]]);
+    const overnight = overtime("2025-12-31T22:00", "2026-01-01T01:00", "active", [[hong, 180]]);
+    overtime("2026-11-20T19:00", "2026-11-20T20:00", "cancelled", [[hong, 60]]);
+    const accrued = overtime("2026-11-10T10:00", "2026-11-10T12:00", "active", [[hong, 120]]);
+    execute(
+      db,
+      `INSERT INTO leave_grants (employee_id, leave_type_id, grant_date, minutes, note, source, overtime_request_id, created_at, updated_at)
+       VALUES (?, ?, '2026-11-10', 120, '기존', 'overtime', ?, 'x', 'x')`,
+      [hong, type, accrued],
+    );
+    // v8 까지만 적용된 DB처럼 만든 뒤 다시 열어 v9 를 적용
+    execute(db, "DELETE FROM schema_migrations WHERE version = 9");
+    db.close();
+    db = openDatabase(file);
+    try {
+      const rows = queryAll(
+        db,
+        "SELECT employee_id, grant_date, minutes, note, overtime_request_id FROM leave_grants ORDER BY id",
+      ).map((r) => ({ ...r }));
+      expect(rows).toEqual([
+        { employee_id: hong, grant_date: "2026-11-10", minutes: 120, note: "기존", overtime_request_id: accrued },
+        {
+          employee_id: kim,
+          grant_date: "2026-11-26",
+          minutes: 120,
+          note: `시간외근무 ${formatPeriod("2026-11-26T19:00", "2026-11-26T21:00")}`,
+          overtime_request_id: pending,
+        },
+        {
+          employee_id: hong,
+          grant_date: "2026-11-26",
+          minutes: 120,
+          note: `시간외근무 ${formatPeriod("2026-11-26T19:00", "2026-11-26T21:00")}`,
+          overtime_request_id: pending,
+        },
+        {
+          employee_id: hong,
+          grant_date: "2025-12-31",
+          minutes: 180,
+          note: `시간외근무 ${formatPeriod("2025-12-31T22:00", "2026-01-01T01:00")}`,
+          overtime_request_id: overnight,
+        },
+      ]);
+      expect(queryAll(db, "SELECT entity, action, summary FROM audit_logs").map((r) => ({ ...r }))).toEqual([
+        { entity: "overtime_request", action: "accrue", summary: "미제출 시간외근무 신청서 2건 적립 (적립 시점을 저장할 때로 바꿈)" },
+      ]);
     } finally {
       db.close();
     }

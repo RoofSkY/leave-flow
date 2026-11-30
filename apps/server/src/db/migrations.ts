@@ -283,4 +283,50 @@ ALTER TABLE leave_types ADD COLUMN hide_after_date TEXT;
 ALTER TABLE leave_types ADD COLUMN hide_after_months INTEGER CHECK (hide_after_months BETWEEN 1 AND 120);
 `,
   },
+  {
+    version: 8,
+    name: "overtime_grant_date_work_date",
+    sql: `
+-- 일반 시간외근무 적립의 부여일을 제출일에서 근무일(근무 시작일)로 바꿈 (적립은 그대로 제출할 때).
+-- 휴가 날짜까지 받은 부여만 잔여에 넣으므로, 근무한 날부터 그 적립을 쓸 수 있게 이미 적립된 부여도 옮김
+UPDATE leave_grants
+   SET grant_date = (SELECT substr(o.work_start_at, 1, 10) FROM overtime_requests o WHERE o.id = leave_grants.overtime_request_id)
+ WHERE source = 'overtime'
+   AND overtime_request_id IN (SELECT id FROM overtime_requests WHERE kind = 'general' AND work_start_at IS NOT NULL);
+`,
+  },
+  {
+    version: 9,
+    name: "overtime_accrue_on_save",
+    sql: `
+-- 일반 시간외근무도 요원·시상처럼 저장할 때 적립 (부여일 = 근무일). 출력은 제출일(양식의 제출일자)만 정함.
+-- 아직 출력하지 않아 적립되지 않은 신청 상태 신청서를 지금 적립 (영구 삭제된 직원은 제외)
+INSERT INTO audit_logs (at, entity, action, summary)
+SELECT strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime'), 'overtime_request', 'accrue',
+       '미제출 시간외근무 신청서 ' || COUNT(*) || '건 적립 (적립 시점을 저장할 때로 바꿈)'
+FROM overtime_requests o
+WHERE o.kind = 'general' AND o.status = 'active' AND o.work_start_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM leave_grants g WHERE g.overtime_request_id = o.id)
+  AND EXISTS (
+    SELECT 1 FROM overtime_targets ot JOIN employees e ON e.id = ot.employee_id
+     WHERE ot.overtime_request_id = o.id AND e.deleted = 0 AND ot.leave_type_id IS NOT NULL
+  )
+HAVING COUNT(*) > 0;
+INSERT INTO leave_grants (employee_id, leave_type_id, grant_date, minutes, note, source, overtime_request_id,
+  created_at, updated_at)
+SELECT ot.employee_id, ot.leave_type_id, substr(o.work_start_at, 1, 10), ot.minutes,
+       '시간외근무 ' || replace(substr(o.work_start_at, 1, 10), '-', '.') || '. ' || substr(o.work_start_at, 12, 5) || ' ~ ' ||
+       CASE WHEN substr(o.work_start_at, 1, 10) = substr(o.work_end_at, 1, 10) THEN ''
+            ELSE replace(substr(o.work_end_at, 1, 10), '-', '.') || '. ' END || substr(o.work_end_at, 12, 5),
+       'overtime', o.id,
+       strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime'), strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')
+FROM overtime_targets ot
+JOIN overtime_requests o ON o.id = ot.overtime_request_id
+JOIN employees e ON e.id = ot.employee_id
+WHERE o.kind = 'general' AND o.status = 'active' AND o.work_start_at IS NOT NULL
+  AND e.deleted = 0 AND ot.leave_type_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM leave_grants g WHERE g.overtime_request_id = o.id)
+ORDER BY o.id, ot.sort_order, ot.id;
+`,
+  },
 ];

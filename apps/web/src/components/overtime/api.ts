@@ -20,7 +20,7 @@ export const overtimeApi = {
   cancel: (id: number) => api.post<OvertimeRequest>(`/api/overtime/${id}/cancel`),
   restore: (id: number) => api.post<OvertimeRequest>(`/api/overtime/${id}/restore`),
   printData: (id: number) => api.get<OvertimePrintData>(`/api/overtime/${id}/print-data`),
-  /** 출력 기록 (일반은 첫 출력 때 제출·적립) */
+  /** 출력 기록 (일반은 첫 출력 때 제출일이 정해짐) */
   print: (id: number) => api.post<OvertimePrintData>(`/api/overtime/${id}/print`),
 };
 

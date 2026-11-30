@@ -101,7 +101,7 @@ export function OvertimePage() {
       title: "신청서 취소",
       message: r.accrued
         ? `${docLabel(r)}를 취소합니다.\n적립된 휴가도 함께 회수됩니다.${detail ? `\n(${detail})` : ""}`
-        : `${docLabel(r)}를 취소합니다.\n아직 제출(출력)하지 않아 회수할 적립은 없습니다.`,
+        : `${docLabel(r)}를 취소합니다.`,
       confirmLabel: "신청서 취소",
       cancelLabel: "닫기",
       danger: true,
@@ -111,18 +111,15 @@ export function OvertimePage() {
   };
 
   const restore = async (r: OvertimeRequest) => {
-    const reAccrue = r.kind !== "general" || !!r.submittedOn;
     const detail = accrualText(r);
     const ok = await confirm({
       title: "신청서 복구",
-      message: reAccrue
-        ? `${docLabel(r)}를 복구합니다.\n휴가가 다시 적립됩니다.${detail ? `\n(${detail})` : ""}`
-        : `${docLabel(r)}를 복구합니다.`,
+      message: `${docLabel(r)}를 복구합니다.\n휴가가 다시 적립됩니다.${detail ? `\n(${detail})` : ""}`,
       confirmLabel: "복구",
       cancelLabel: "닫기",
     });
     if (!ok) return;
-    await run(r.id, () => overtimeApi.restore(r.id), reAccrue ? "복구했습니다. 휴가를 다시 적립했습니다." : "복구했습니다.");
+    await run(r.id, () => overtimeApi.restore(r.id), "복구했습니다. 휴가를 다시 적립했습니다.");
   };
 
   /** 저장한 신청서가 조회 기간 밖이면 (예: 1월 초에 작년 12월 근무 작성) 그 연도 전체로 옮겨 바로 보이게 */
@@ -143,7 +140,7 @@ export function OvertimePage() {
     <div className="page">
       <PageHeader
         title="시간외근무"
-        description="일반 시간외근무는 처음 출력할 때, 사회복무요원 특별휴가·특별휴가(시상)는 저장할 때 휴가가 적립됩니다."
+        description="저장할 때 휴가가 적립됩니다. 부여일은 일반 시간외근무 = 근무일, 사회복무요원 특별휴가·특별휴가(시상) = 지급일자입니다."
         actions={
           <Button variant="primary" onClick={() => setEditing({ kind, request: null })}>
             + 새 신청서
@@ -327,8 +324,8 @@ function StatusBadge({ request: r }: { request: OvertimeRequest }) {
   if (r.kind !== "general") return <Badge tone="success">{r.accrued ? "적립됨" : "신청"}</Badge>;
   if (!r.submittedOn) {
     return (
-      <Badge tone="warning" title="처음 출력할 때 제출되고 적립됩니다.">
-        미제출 (미적립)
+      <Badge tone="warning" title="처음 출력할 때 제출일이 정해집니다.">
+        미제출{r.accrued ? " (적립)" : ""}
       </Badge>
     );
   }

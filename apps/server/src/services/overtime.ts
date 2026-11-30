@@ -251,21 +251,18 @@ export function restoreOvertime(ctx: AppContext, ip: string, id: number): Overti
   });
 }
 
-/** 출력 기록. 미제출 일반 신청서는 이때 제출일을 오늘로 정하고 적립 */
+/** 출력 기록. 미제출 일반 신청서는 이때 제출일(양식의 제출일자)을 오늘로 정함 (적립은 저장할 때 이미 함) */
 export function printOvertime(ctx: AppContext, ip: string, id: number): OvertimePrintData {
   const db = ctx.db;
   return transaction(db, () => {
     const before = findOvertime(db, id);
     if (before.status === "cancelled") throw conflict("취소된 신청서는 출력할 수 없습니다.");
     const now = ctx.now();
-    let accrued = 0;
     if (before.kind === "general" && !before.submittedOn) {
       execute(db, "UPDATE overtime_requests SET submitted_on = ? WHERE id = ?", [ctx.today(), id]);
-      accrued = syncGrants(db, id, now);
     }
     recordPrint(db, "overtime", id, now);
     const after = findOvertime(db, id);
-    if (accrued) writeAccrueAudit(db, ip, after, now);
     writeAudit(
       db,
       ip,
@@ -371,7 +368,7 @@ function writeTargets(db: Db, id: number, targets: readonly TargetInput[]): void
 }
 
 /**
- * 연결된 부여를 지우고, 적립 대상(신청 상태 + 요원·시상 또는 제출된 일반)이면 대상자마다 고른 종류로 다시 만든다.
+ * 연결된 부여를 지우고, 신청 상태면 대상자마다 고른 종류로 다시 만든다 (일반·요원·시상 모두 저장할 때 적립).
  * 아직 적립되지 않은 대상자는 고른 종류가 지금도 그 직원에게 적용되어야 함 (저장 뒤 소속·구분이 바뀌었으면 400).
  * @returns 만든 부여 건수
  */
@@ -389,8 +386,9 @@ function syncGrants(db: Db, id: number, now: string): number {
   const r = queryOne(db, "SELECT * FROM overtime_requests WHERE id = ?", [id]);
   if (!r || r.status !== "active") return 0;
   const kind = r.kind as OvertimeKind;
-  const grantDate = kind === "general" ? r.submitted_on : r.paid_on;
-  if (typeof grantDate !== "string") return 0; // 미제출 일반: 아직 적립 안 함
+  // 부여일: 일반 = 근무일(근무 시작일), 요원·시상 = 지급일자. 휴가원 잔여에는 휴가 날짜까지의 부여만 들어가므로 근무일부터 쓸 수 있음
+  const grantDate = kind === "general" ? String(r.work_start_at).slice(0, 10) : r.paid_on;
+  if (typeof grantDate !== "string") return 0;
 
   const note =
     kind === "general" ? `시간외근무 ${formatPeriod(String(r.work_start_at), String(r.work_end_at))}` : GRANT_NOTE[kind];
@@ -462,7 +460,7 @@ function writeAccrueAudit(db: Db, ip: string, req: OvertimeRequest, now: string)
   const typeNames = new Set(req.targets.map((t) => (t.leaveTypeId ? getLeaveType(db, t.leaveTypeId)?.name : undefined)));
   typeNames.delete(undefined);
   const typeName = [...typeNames].join("·") || "휴가";
-  const grantDate = req.kind === "general" ? req.submittedOn : req.paidOn;
+  const grantDate = req.kind === "general" ? (req.workStartAt?.slice(0, 10) ?? null) : req.paidOn;
   const amount =
     req.kind === "general" ? ` 각 ${formatHoursMinutes(req.minutes ?? 0)}` : "";
   writeAudit(

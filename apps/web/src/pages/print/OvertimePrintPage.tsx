@@ -3,15 +3,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link, useParams } from "react-router";
-import { overtimeApi, useAccrualTypes } from "../../components/overtime/api.ts";
-import { KIND_LABEL, dotDate, withJosa } from "../../components/overtime/labels.ts";
+import { overtimeApi } from "../../components/overtime/api.ts";
+import { KIND_LABEL, dotDate } from "../../components/overtime/labels.ts";
 import { GeneralOvertimeSheet, SoldierOvertimeSheet } from "../../components/overtime/OvertimeSheets.tsx";
 import { PrintShell } from "../../components/print/PrintShell.tsx";
 import { ErrorText, Spinner } from "../../components/ui/index.tsx";
 import { formatTimestamp } from "../../lib/format.ts";
 import { invalidateLeaveData, qk } from "../../lib/queries.ts";
 
-/** 시간외근무 신청서 출력. 일반 신청서는 처음 인쇄할 때 오늘 날짜로 제출되고 적립됨 */
+/** 시간외근무 신청서 출력. 일반 신청서는 처음 인쇄할 때 오늘 날짜로 제출됨 (적립은 저장할 때) */
 export function OvertimePrintPage() {
   const id = Number(useParams().id);
   const validId = Number.isInteger(id) && id > 0;
@@ -21,7 +21,6 @@ export function OvertimePrintPage() {
     queryFn: () => overtimeApi.printData(id),
     enabled: validId,
   });
-  const accrual = useAccrualTypes();
   // 인쇄 직전 서버가 돌려준 값 (제출일·출력일시가 정해진 상태)으로 다시 그림
   const [printed, setPrinted] = useState<OvertimePrintData | null>(null);
   const data = printed ?? query.data;
@@ -72,13 +71,10 @@ export function OvertimePrintPage() {
   if (r.kind !== "general") {
     notice = { text: lastPrinted };
   } else if (r.submittedOn) {
-    notice = { text: `제출일 ${dotDate(r.submittedOn)} · 적립 완료 · ${lastPrinted}` };
+    notice = { text: `제출일 ${dotDate(r.submittedOn)} · ${lastPrinted}` };
   } else {
-    // 미제출: 이번 인쇄가 제출·적립 (대상자마다 신청서에서 고른 종류로)
-    notice = {
-      warn: true,
-      text: `인쇄하면 오늘 날짜로 제출되고 ${withJosa(accrual.namesOf(r.targets) || "휴가", "이", "가")} 적립됩니다.`,
-    };
+    // 미제출: 이번 인쇄가 제출 (적립은 저장할 때 이미 함)
+    notice = { warn: true, text: "인쇄하면 오늘 날짜로 제출됩니다 (양식의 제출일자)." };
   }
 
   return (

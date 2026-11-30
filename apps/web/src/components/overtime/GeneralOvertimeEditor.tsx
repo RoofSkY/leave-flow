@@ -10,7 +10,7 @@ import { Button, Callout, ColorDot, EmptyState, Field, Modal, Spinner, TextInput
 import { overtimeApi, useAccrualTypes } from "./api.ts";
 import { EmployeeChecklist } from "./EmployeeChecklist.tsx";
 import { AccrualTypeSelect, CategoryRadios, FieldGroup } from "./FieldGroup.tsx";
-import { dotDate } from "./labels.ts";
+import { dotDate, withJosa } from "./labels.ts";
 import "./overtime.css";
 
 const TIMES = allDayTimes();
@@ -113,11 +113,9 @@ export function GeneralOvertimeEditor({
         : await overtimeApi.create(input);
       void invalidateLeaveData(qc);
       toast(
-        request?.accrued
+        request
           ? "수정했습니다. 적립된 휴가도 함께 수정했습니다."
-          : request
-            ? "수정했습니다."
-            : "저장했습니다. 처음 출력할 때 제출되고 적립됩니다.",
+          : `저장했습니다. ${withJosa(accrual.namesOf(saved.targets) || "휴가", "이", "가")} 적립되었습니다.`,
       );
       onSaved?.(saved);
       onClose();
@@ -145,13 +143,15 @@ export function GeneralOvertimeEditor({
       }
     >
       <div className="stack">
-        {request?.submittedOn ? (
+        {request ? (
           <Callout tone="info">
-            {dotDate(request.submittedOn)}에 제출된 신청서입니다. 저장하면 적립된 {accrual.namesOf(request.targets) || "휴가"}도
-            함께 수정됩니다.
+            {request.submittedOn ? `${dotDate(request.submittedOn)}에 제출된 신청서입니다. ` : ""}저장하면 적립된{" "}
+            {accrual.namesOf(request.targets) || "휴가"}도 함께 수정됩니다. (부여일 = 근무일)
           </Callout>
         ) : (
-          <Callout tone="info">처음 출력할 때 제출일이 정해지고 대상자마다 고른 휴가 종류로 적립됩니다.</Callout>
+          <Callout tone="info">
+            저장하면 바로 대상자마다 고른 휴가 종류로 적립됩니다. (부여일 = 근무일) 제출일은 처음 출력할 때 정해집니다.
+          </Callout>
         )}
 
         <FieldGroup label="대상 직원" required error={shown.employeeIds} hint="여러 명이면 모두 같은 근무시간·같은 발생량으로 적립됩니다.">
