@@ -30,6 +30,11 @@ export interface BalanceOptions {
   includeInactiveTypes?: boolean;
   /** 기준일 (휴가원 미리보기·출력: 휴가 시작일, 경고: 휴가를 쓰는 날). computeBalances 참고 */
   date?: string;
+  /**
+   * 이 날짜까지(포함) 쓴 휴가만 사용량에 넣음 (휴가원 양식의 누적사용 = 휴가 날짜 기준, 낸 순서와 무관).
+   * currentRequestId 휴가원과 extraUsage(이번 신청)는 날짜와 상관없이 전부 넣음
+   */
+  usageUntil?: string;
   /** 오늘 (부여 후 기간 소멸의 올해 잔여 기준) */
   today?: string;
 }
@@ -93,12 +98,16 @@ export function getEmployeeBalances(
     if (toNum(r.request_id) === opts.currentRequestId) usage.current = true;
     const base = latestBaseDate.get(leaveTypeId);
     const startAt = String(r.start_at);
-    if (byDateTypes.has(leaveTypeId) || (base !== undefined && startAt.slice(0, 10) <= base)) {
-      // 저장할 때 계산해 둔 날짜별 사용 (기준일자 이전 사용 가려내기, 기간·소멸 계산).
+    if (
+      byDateTypes.has(leaveTypeId) ||
+      (base !== undefined && startAt.slice(0, 10) <= base) ||
+      opts.usageUntil !== undefined
+    ) {
+      // 저장할 때 계산해 둔 날짜별 사용 (기준일자 이전 사용 가려내기, 기간·소멸 계산, 날짜까지의 사용).
       // 지금 공휴일로 다시 세면 지난 날짜의 공휴일이 바뀌었을 때 휴가원의 사용 시간과 어긋남
       usage.byDate = parseByDate(r.minutes_by_date);
     }
-    return usage;
+    return opts.usageUntil !== undefined && !usage.current ? usageUpTo(usage, startAt, opts.usageUntil) : usage;
   });
   // 이 직원에게 적용되지 않는 종류는 기록(부여·기존 잔여·사용)이 있을 때만.
   // 수정 중인 휴가원(excludeRequestId)은 사용량에서만 빼고 기록으로는 봄. 뒤에 낸 휴가원은 기록으로도 보지 않음 (앞 휴가원 양식이 바뀌지 않게)
@@ -127,6 +136,15 @@ export function getEmployeeBalances(
     [...usages, ...(opts.extraUsage ?? [])],
     { date: opts.date, today: opts.today },
   );
+}
+
+/** 그 날짜까지(포함) 쓴 몫만 남긴 사용. 날짜별 사용이 없는 항목은 시작일로 통째로 판단 */
+function usageUpTo(usage: BalanceUsage, startAt: string, until: string): BalanceUsage {
+  if (!usage.byDate?.length) return startAt.slice(0, 10) <= until ? usage : { ...usage, minutesByYear: {}, byDate: [] };
+  const byDate = usage.byDate.filter((d) => d.date <= until);
+  const minutesByYear: Record<string, number> = {};
+  for (const d of byDate) minutesByYear[d.date.slice(0, 4)] = (minutesByYear[d.date.slice(0, 4)] ?? 0) + d.minutes;
+  return { ...usage, minutesByYear, byDate };
 }
 
 /** 그 해 부여·기존 잔여·사용(신청 상태 휴가원) 기록이 있는지 */

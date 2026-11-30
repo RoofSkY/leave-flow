@@ -377,10 +377,10 @@ export function buildPreview(
   const activeTypes = new Set(listLeaveTypes(db).map((t) => t.id));
   const visible = (rows: BalanceRow[]) =>
     rows.filter((r) => activeTypes.has(r.leaveTypeId) || usedTypes.has(r.leaveTypeId));
-  // 수정 중이면 그 휴가원보다 먼저 낸 휴가원만 (출력 양식과 같게)
+  // 출력 양식과 같게: 휴가 시작일까지 쓴 다른 휴가원 (수정 중인 휴가원은 빼고, 낸 순서와 무관) + 이번 신청
   const balancesBefore = getEmployeeBalances(db, employeeId, year, {
     excludeRequestId,
-    upToRequestId: excludeRequestId,
+    usageUntil: date,
     includeInactiveTypes: true,
     date,
     today,
@@ -390,7 +390,7 @@ export function buildPreview(
     ? balancesBefore
     : getEmployeeBalances(db, employeeId, year, {
         excludeRequestId,
-        upToRequestId: excludeRequestId,
+        usageUntil: date,
         includeInactiveTypes: true,
         extraUsage: extraUsageOf(valid),
         date,
@@ -448,11 +448,11 @@ export function buildPrintData(db: Db, request: LeaveRequest, today: string): Le
   const year = yearOf(date);
   const usedTypes = new Set(request.items.map((i) => i.leaveTypeId));
   // 영구 삭제된 직원도 부여·기존 잔여는 숨겨 보관하므로 휴가현황을 그대로 계산
-  // 사용 = 이 휴가원까지 낸 휴가원 (뒤에 낸 휴가원은 넣지 않음 = 낼 때의 잔여), 금회 = 그중 이 휴가원 몫
+  // 사용 = 휴가 시작일까지 쓴 휴가 + 이 휴가원 (낸 순서와 무관, 뒤 날짜 휴가는 넣지 않음), 금회 = 그중 이 휴가원 몫
   const balances = new Map(
     getEmployeeBalances(db, request.employeeId, year, {
       includeInactiveTypes: true,
-      upToRequestId: request.id,
+      usageUntil: date,
       currentRequestId: request.id,
       date,
       today,
@@ -479,15 +479,26 @@ export function buildPrintData(db: Db, request: LeaveRequest, today: string): Le
     if (minutes > 0) return minutes;
     return own.some((i) => i.manualMinutes === 0) ? 0 : null;
   };
-  // 영구 삭제된 종류는 부여·기존 잔여가 지워지고 잔여 계산에서 빠짐 → 누적 = 이 휴가원까지 낸 신청·차감 휴가원의 그 연도 사용
+  // 영구 삭제된 종류는 부여·기존 잔여가 지워지고 잔여 계산에서 빠짐
+  // → 누적 = 신청·차감 휴가원의 그 연도 사용 중 휴가 시작일까지 쓴 몫 + 이 휴가원의 그 연도 몫
   const deletedTypes = new Set(request.items.filter((i) => i.leaveTypeDeleted).map((i) => i.leaveTypeId));
   const usedOfDeleted = (typeId: number) =>
-    queryAll<{ minutes_by_year: string }>(
+    queryAll<{ request_id: number; minutes_by_year: string; minutes_by_date: string }>(
       db,
-      `SELECT i.minutes_by_year FROM leave_request_items i JOIN leave_requests r ON r.id = i.request_id
-        WHERE r.employee_id = ? AND r.status = 'active' AND r.no_deduct = 0 AND r.id <= ? AND i.leave_type_id = ?`,
-      [request.employeeId, request.id, typeId],
-    ).reduce((sum, r) => sum + (parseJson<Record<string, number>>(r.minutes_by_year, {})[String(year)] ?? 0), 0);
+      `SELECT i.request_id, i.minutes_by_year, i.minutes_by_date FROM leave_request_items i
+         JOIN leave_requests r ON r.id = i.request_id
+        WHERE r.employee_id = ? AND r.status = 'active' AND r.no_deduct = 0 AND i.leave_type_id = ?`,
+      [request.employeeId, typeId],
+    ).reduce(
+      (sum, r) =>
+        sum +
+        (Number(r.request_id) === request.id
+          ? (parseJson<Record<string, number>>(r.minutes_by_year, {})[String(year)] ?? 0)
+          : parseByDate(r.minutes_by_date)
+              .filter((d) => d.date.startsWith(`${year}-`) && d.date <= date)
+              .reduce((s, d) => s + d.minutes, 0)),
+      0,
+    );
   // 결재칸 = 지금 직원 설정 (영구 삭제된 직원도 행은 남아 있음)
   const employee = queryOne(db, "SELECT approval_roles FROM employees WHERE id = ?", [request.employeeId]);
 

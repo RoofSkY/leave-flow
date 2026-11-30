@@ -51,6 +51,7 @@ export interface BalanceOptions {
   /**
    * 기준일 (휴가원 미리보기·출력: 휴가 시작일, 경고: 휴가를 쓰는 날).
    * 정한 날짜 소멸은 이 날짜가 든 기간, 부여 후 기간 소멸은 이 날짜에 쓸 수 있는 양, 연도별·누적은 이 날짜의 연도.
+   * 어느 방식이든 이 날짜까지(포함) 받은 부여만 셈.
    */
   date?: string;
   /** 오늘 (부여 후 기간 소멸의 올해 잔여 기준). 기본: 컴퓨터 날짜 */
@@ -176,16 +177,19 @@ export function computeBalances(
     .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
     .map((t) => {
       const typeGrants = grants.filter((g) => g.leaveTypeId === t.id);
+      // 기준일이 있으면 그날까지(포함) 받은 부여만 (뒤에 받은 부여로 앞 휴가원의 잔여가 늘지 않게).
+      // 부여 후 기간 소멸은 grantPeriodTotals 가 기준일로 따로 가림
+      const grantsUpToDate = options.date ? typeGrants.filter((g) => g.grantDate <= options.date!) : typeGrants;
       const typeOpenings = openings.filter((o) => o.leaveTypeId === t.id);
       const typeUsages = usages.filter((u) => u.leaveTypeId === t.id);
       let totals: TypeTotals;
       if (t.balanceMode === "expire_date" && t.expireMonth && t.expireDay) {
-        totals = expireDateTotals(t.expireMonth, t.expireDay, options.date, year, typeGrants, typeOpenings, typeUsages);
+        totals = expireDateTotals(t.expireMonth, t.expireDay, options.date, year, grantsUpToDate, typeOpenings, typeUsages);
       } else if (t.balanceMode === "grant_period" && t.validMonths) {
         const asOf = options.date ?? grantPeriodAsOf(year, today);
         totals = grantPeriodTotals(t.validMonths, asOf, typeGrants, typeOpenings, typeUsages, options.date !== undefined);
       } else {
-        totals = calendarTotals(isCumulativeMode(t.balanceMode), calendarYear, typeGrants, typeOpenings, typeUsages);
+        totals = calendarTotals(isCumulativeMode(t.balanceMode), calendarYear, grantsUpToDate, typeOpenings, typeUsages);
       }
       return {
         leaveTypeId: t.id,

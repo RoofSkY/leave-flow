@@ -151,6 +151,24 @@ describe("computeBalances", () => {
     });
   });
 
+  it("기준일(휴가 날짜)을 주면 그날까지 받은 부여만 셈 (연도별·누적·소진)", () => {
+    const grants = [
+      { leaveTypeId: 1, grantDate: "2026-01-01", minutes: 7200 },
+      { leaveTypeId: 1, grantDate: "2026-11-27", minutes: 480 },
+      { leaveTypeId: 2, grantDate: "2025-05-01", minutes: 600 },
+      { leaveTypeId: 2, grantDate: "2026-11-27", minutes: 180 },
+    ];
+    const types = [annual, comp, { ...comp, id: 5, balanceMode: "used_up" as const }];
+    const usedUpGrants = [...grants, { leaveTypeId: 5, grantDate: "2026-11-27", minutes: 180 }];
+    const before = computeBalances(2026, types, usedUpGrants, [], [], { date: "2026-11-26" });
+    expect(before.map((r) => r.grantedMinutes)).toEqual([7200, 600, 0]);
+    // 부여일 당일 휴가는 그 부여를 씀
+    const on = computeBalances(2026, types, usedUpGrants, [], [], { date: "2026-11-27" });
+    expect(on.map((r) => r.grantedMinutes)).toEqual([7680, 780, 180]);
+    // 기준일 없이 연도만 보면 (잔여 현황) 그 해 부여 모두
+    expect(computeBalances(2026, types, usedUpGrants, [], []).map((r) => r.grantedMinutes)).toEqual([7680, 780, 180]);
+  });
+
   it("차감하지 않는 종류는 잔여 null, 표시 순서대로 정렬", () => {
     const rows = computeBalances(2026, [annual, official], [], [], [
       { leaveTypeId: 3, minutesByYear: { "2026": 480 } },
@@ -201,6 +219,15 @@ describe("정한 날짜에 소멸", () => {
     expect(p2027).toMatchObject({ grantedMinutes: 4800, usedMinutes: 960, remainingMinutes: 3840 });
     // 기준일을 주면 그날이 든 기간 (2027-02-10 → 2026 기간)
     expect(computeBalances(2027, [fiscal], grants, [], usages, { date: "2027-02-10" })[0]).toMatchObject({ year: 2026 });
+  });
+
+  it("기준일을 주면 그 기간 안에서도 그날까지 받은 부여만 셈", () => {
+    const grants = [
+      { leaveTypeId: 4, grantDate: "2026-03-01", minutes: 4800 },
+      { leaveTypeId: 4, grantDate: "2026-11-27", minutes: 180 },
+    ];
+    expect(computeBalances(2026, [fiscal], grants, [], [], { date: "2026-11-26" })[0]).toMatchObject({ grantedMinutes: 4800 });
+    expect(computeBalances(2026, [fiscal], grants, [], [], { date: "2026-11-27" })[0]).toMatchObject({ grantedMinutes: 4980 });
   });
 
   it("기존 잔여량: 기준일자가 든 기간에 넣고, 그 기간의 기준일자까지 부여·사용은 다시 더하지 않음", () => {
