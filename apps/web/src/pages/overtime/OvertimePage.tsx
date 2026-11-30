@@ -236,7 +236,7 @@ export function OvertimePage() {
                   {r.kind === "general" ? (
                     <>
                       <td className="ot-when-cell">
-                        {r.workStartAt && r.workEndAt ? formatRangeKo(r.workStartAt, r.workEndAt) : "-"}
+                        {r.workStartAt && r.workEndAt ? formatRangeKo(r.workStartAt, r.workEndAt, true) : "-"}
                       </td>
                       <td className="ot-targets">
                         {targetSummary(r)}
@@ -246,7 +246,7 @@ export function OvertimePage() {
                     </>
                   ) : (
                     <>
-                      <td className="nowrap">{r.paidOn ? formatDateKo(r.paidOn) : "-"}</td>
+                      <td className="nowrap">{r.paidOn ? formatDateKo(r.paidOn, true) : "-"}</td>
                       <td className="ot-targets">
                         {r.targets.map((t) => (
                           <div key={t.employeeId} className="nowrap">

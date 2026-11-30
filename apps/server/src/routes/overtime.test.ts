@@ -745,7 +745,7 @@ describe("변경 이력 직원 필터", () => {
 });
 
 describe("목록", () => {
-  it("종류·연도·기간·상태 필터, 최근 작성순", async () => {
+  it("종류·연도·기간·상태 필터, 근무일(요원·시상은 지급일)이 최근인 것부터", async () => {
     const t = await setup();
     const g2026 = (await post<OvertimeRequest>(t, "/api/overtime", generalBody([t.hong], t.comp))).body.id;
     const g2025 = (
@@ -774,19 +774,20 @@ describe("목록", () => {
     const ids = async (query: string) =>
       (await get<OvertimeRequest[]>(t, `/api/overtime${query}`)).body.map((r) => r.id);
 
-    expect(await ids("")).toEqual([a2025, s2025, s2026, g2025]);
-    expect(await ids("?status=all")).toEqual([a2025, s2025, s2026, g2025, g2026]);
+    // 기준 날짜: g2026 10-10, g2025 12-31, s2026 10-15, s2025 12-20, a2025 11-01 (작성 순서와 다름)
+    expect(await ids("")).toEqual([s2026, g2025, s2025, a2025]);
+    expect(await ids("?status=all")).toEqual([s2026, g2026, g2025, s2025, a2025]);
     expect(await ids("?status=cancelled")).toEqual([g2026]);
-    expect(await ids("?kind=general&status=all")).toEqual([g2025, g2026]);
+    expect(await ids("?kind=general&status=all")).toEqual([g2026, g2025]);
     expect(await ids("?kind=general&status=all&year=2026")).toEqual([g2026]);
     expect(await ids("?kind=general&year=2025")).toEqual([g2025]);
     expect(await ids("?kind=soldier&year=2025")).toEqual([s2025]);
     expect(await ids("?kind=award&year=2025")).toEqual([a2025]);
     expect(await ids("?kind=award&year=2026")).toEqual([]);
-    expect(await ids("?year=2025")).toEqual([a2025, s2025, g2025]);
+    expect(await ids("?year=2025")).toEqual([g2025, s2025, a2025]);
     expect(await ids("?year=2026&status=all")).toEqual([s2026, g2026]);
     // 기간: 일반 = 근무 시작일(g2026 10-10, g2025 12-31), 요원·시상 = 지급일(s2026 10-15, s2025 12-20, a2025 11-01)
-    expect(await ids("?from=2025-12-01&to=2026-10-12&status=all")).toEqual([s2025, g2025, g2026]);
+    expect(await ids("?from=2025-12-01&to=2026-10-12&status=all")).toEqual([g2026, g2025, s2025]);
     expect(await ids("?from=2026-10-15")).toEqual([s2026]);
     expect(await ids("?to=2025-11-30")).toEqual([a2025]);
     expect((await get(t, "/api/overtime?from=2026-13-01")).status).toBe(400);

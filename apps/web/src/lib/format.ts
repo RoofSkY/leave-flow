@@ -15,12 +15,12 @@ function formatDateTimeKo(dateTime: string, withYear = false): string {
   return `${formatDateKo(dateTime.slice(0, 10), withYear)} ${dateTime.slice(11, 16)}`;
 }
 
-/** 기간: 같은 날이면 "10월 1일 (목) 10:00~19:00" */
-export function formatRangeKo(startAt: string, endAt: string): string {
+/** 기간: 같은 날이면 "10월 1일 (목) 10:00~19:00" (withYear 면 "2026년 10월 1일 (목) …") */
+export function formatRangeKo(startAt: string, endAt: string, withYear = false): string {
   if (startAt.slice(0, 10) === endAt.slice(0, 10)) {
-    return `${formatDateKo(startAt.slice(0, 10))} ${startAt.slice(11, 16)}~${endAt.slice(11, 16)}`;
+    return `${formatDateKo(startAt.slice(0, 10), withYear)} ${startAt.slice(11, 16)}~${endAt.slice(11, 16)}`;
   }
-  return `${formatDateTimeKo(startAt)} ~ ${formatDateTimeKo(endAt)}`;
+  return `${formatDateTimeKo(startAt, withYear)} ~ ${formatDateTimeKo(endAt, withYear)}`;
 }
 
 /** 기록 일시 "2026-10-19 09:00:00" → "2026.10.19 09:00" */

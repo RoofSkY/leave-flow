@@ -93,8 +93,9 @@ export function listOvertime(
     where.push(`${baseDate} <= ?`);
     params.push(q.to);
   }
+  // 기준 날짜(일반 = 근무일, 요원·시상 = 지급일)가 최근인 것부터, 같은 날 일반은 근무 시작시각이 늦은 것부터
   const sql = `SELECT * FROM overtime_requests ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-    ORDER BY created_at DESC, id DESC`;
+    ORDER BY ${baseDate} DESC, work_start_at DESC, id DESC`;
   return queryAll(db, sql, params).map((r) => overtimeFromRow(db, r));
 }
 
