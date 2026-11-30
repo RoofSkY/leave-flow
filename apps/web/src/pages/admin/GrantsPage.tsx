@@ -2,7 +2,15 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { dayMinutesOf, formatLeaveMinutes, type Grant } from "@leave-flow/shared";
 import { Link } from "react-router";
-import { EmployeeSelect, LeaveTypeSelect } from "../../components/form/index.tsx";
+import {
+  FilterButton,
+  FilterPanel,
+  FilterSection,
+  PickedChips,
+  useEmployeeChips,
+  useLeaveTypeChips,
+} from "../../components/form/ChipFilter.tsx";
+import { NO_FILTER, useEmployeeFilterMatch } from "../../components/form/EmployeeFilter.tsx";
 import { BalanceSummary } from "../../components/masters/BalanceSummary.tsx";
 import { GrantFormModal } from "../../components/masters/GrantFormModal.tsx";
 import { YearSelect } from "../../components/masters/inputs.tsx";
@@ -31,11 +39,13 @@ export function GrantsPage() {
   const employees = useEmployees(true);
   const leaveTypes = useLeaveTypes(true);
   const [year, setYear] = useState<number | null>(currentYear());
-  const [employeeId, setEmployeeId] = useState<number | null>(null);
-  const [leaveTypeId, setLeaveTypeId] = useState<number | null>(null);
+  // 칩 필터: 소속·구분·직원 / 휴가 종류 (여러 개). 서버에서는 연도로만 받고 화면에서 거름
+  const [filter, setFilter] = useState(NO_FILTER);
+  const [typeIds, setTypeIds] = useState<number[]>([]);
+  const [filterOpen, setFilterOpen] = useState(false);
   const [editing, setEditing] = useState<Grant | "new" | null>(null);
 
-  const filters = { year, employeeId, leaveTypeId };
+  const filters = { year };
   const grants = useQuery({
     queryKey: qk.grants(filters),
     queryFn: () => api.get<Grant[]>(`/api/grants${qs(filters)}`),
@@ -46,6 +56,13 @@ export function GrantsPage() {
   const employeeById = new Map(allEmployees.map((e) => [e.id, e]));
   const typeById = new Map(allTypes.map((t) => [t.id, t]));
   const canAdd = allEmployees.some((e) => e.active) && allTypes.some((t) => t.active);
+  const matches = useEmployeeFilterMatch(filter);
+  const employeeChips = useEmployeeChips(filter, setFilter);
+  const typeChips = useLeaveTypeChips(allTypes, typeIds, setTypeIds);
+  const picked = [...employeeChips.picked, ...typeChips.picked];
+  // 직원을 한 명만 고르면 그 직원 잔여 요약·부여 추가 기본값, 종류도 하나만 고르면 기본값
+  const employeeId = filter.employeeIds.length === 1 ? filter.employeeIds[0]! : null;
+  const leaveTypeId = typeIds.length === 1 ? typeIds[0]! : null;
   const selectedEmployee = employeeId !== null ? employeeById.get(employeeId) : undefined;
   const summaryYear = year ?? currentYear();
 
@@ -72,7 +89,8 @@ export function GrantsPage() {
 
   const loading = grants.isPending || employees.isPending || leaveTypes.isPending;
   const error = grants.error ?? employees.error ?? leaveTypes.error;
-  const rows = grants.data ?? [];
+  const all = grants.data ?? [];
+  const rows = all.filter((g) => matches(g.employeeId) && (typeIds.length === 0 || typeIds.includes(g.leaveTypeId)));
 
   return (
     <div>
@@ -100,23 +118,19 @@ export function GrantsPage() {
         <Field label="연도">
           <YearSelect value={year} onChange={setYear} allLabel="전체 연도" />
         </Field>
-        <Field label="직원">
-          <EmployeeSelect
-            employees={allEmployees}
-            value={employeeId}
-            onChange={setEmployeeId}
-            placeholder="전체 직원"
-          />
-        </Field>
-        <Field label="휴가 종류">
-          <LeaveTypeSelect
-            leaveTypes={allTypes}
-            value={leaveTypeId}
-            onChange={setLeaveTypeId}
-            placeholder="전체 종류"
-          />
-        </Field>
+        <FilterButton count={picked.length} open={filterOpen} onToggle={() => setFilterOpen((v) => !v)} />
       </div>
+      <FilterPanel open={filterOpen}>
+        <FilterSection>{employeeChips.rows}</FilterSection>
+        <FilterSection>{typeChips.row}</FilterSection>
+      </FilterPanel>
+      <PickedChips
+        items={picked}
+        onResetAll={() => {
+          setFilter(NO_FILTER);
+          setTypeIds([]);
+        }}
+      />
 
       {selectedEmployee && (
         <section className="masters-section">
@@ -134,6 +148,8 @@ export function GrantsPage() {
         <Spinner />
       ) : error ? (
         <ErrorText error={error} />
+      ) : all.length > 0 && rows.length === 0 ? (
+        <EmptyState title="조건에 맞는 부여 내역이 없습니다." />
       ) : rows.length === 0 ? (
         <EmptyState title="부여 내역이 없습니다.">
           {canAdd && <p className="empty-guide">부여 추가 버튼으로 직원별 부여량을 입력하세요.</p>}

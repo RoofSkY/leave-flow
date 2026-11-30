@@ -119,11 +119,16 @@ export function DocFooterLogo() {
   );
 }
 
-/** 체크박스 표시: √ 또는 □ (▢는 Windows에서 컬러 이모지로 보여 □ 사용) */
+/**
+ * 체크박스 표시: 테두리 상자 안에 √ (빈 칸은 상자만).
+ * ☑·▢ 같은 글자는 Windows에서 컬러 이모지로 보일 수 있어 상자는 CSS 테두리로 그림
+ */
 export function DocCheck({ checked, label }: { checked: boolean; label: string }) {
   return (
-    <span>
-      {checked ? "√" : "□"}
+    <span className="doc-check">
+      <span className="doc-check-box" aria-hidden="true">
+        {checked ? "√" : ""}
+      </span>
       {label}
     </span>
   );

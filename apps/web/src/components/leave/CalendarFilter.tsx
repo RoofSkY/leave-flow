@@ -1,21 +1,23 @@
 import type { Employee } from "@leave-flow/shared";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { Button, ErrorText, Spinner } from "../ui/index.tsx";
-import { useCategories, useDepartments, useEmployees } from "../../lib/queries.ts";
+import { useCategories, useDepartments, useEmployees, useLeaveTypes } from "../../lib/queries.ts";
 import { CalendarXIcon, ChevronIcon, EyeIcon } from "../ui/icons.tsx";
 import { tint } from "./leaveQueries.ts";
 
 /**
- * 달력 필터 (왼쪽 패널): 끈 소속·구분·직원. 처음엔 모두 켬.
+ * 달력 필터 (왼쪽 패널): 끈 소속·구분·직원·휴가 종류. 처음엔 모두 켬.
  * 직원 자신·소속·구분 중 하나라도 끄면 그 직원 휴가를 숨김. 소속·구분은 직원의 지금 값.
+ * 휴가 종류를 끄면 그 종류 휴가(항목)를 숨김.
  */
 export interface CalendarHidden {
   departments: string[];
   categories: string[];
   employeeIds: number[];
+  leaveTypeIds: number[];
 }
 
-export const NOTHING_HIDDEN: CalendarHidden = { departments: [], categories: [], employeeIds: [] };
+export const NOTHING_HIDDEN: CalendarHidden = { departments: [], categories: [], employeeIds: [], leaveTypeIds: [] };
 
 export const isShown = (h: CalendarHidden, e: Pick<Employee, "id" | "department" | "category">) =>
   !h.employeeIds.includes(e.id) && !h.departments.includes(e.department) && !h.categories.includes(e.category);
@@ -25,10 +27,15 @@ export type FilterItem =
   | { kind: "department"; name: string }
   | { kind: "category"; name: string }
   | { kind: "employee"; id: number; name: string; color: string }
+  | { kind: "leaveType"; id: number; name: string }
   | { kind: "cancelled" };
 
 const itemKey = (i: FilterItem) =>
-  i.kind === "employee" ? `employee:${i.id}` : i.kind === "cancelled" ? "cancelled" : `${i.kind}:${i.name}`;
+  i.kind === "employee" || i.kind === "leaveType"
+    ? `${i.kind}:${i.id}`
+    : i.kind === "cancelled"
+      ? "cancelled"
+      : `${i.kind}:${i.name}`;
 
 const sameItem = (a: FilterItem | null, b: FilterItem) => a !== null && itemKey(a) === itemKey(b);
 
@@ -110,9 +117,18 @@ function FilterRow({
   );
 }
 
-/** 소속·구분·직원 묶음. 제목에 마우스를 올리면 앞에 접기 화살표 (접힌 동안은 늘 보임) */
+/** 묶음별 접힘 상태 (앱 메모리: 출력 화면 등에 갔다가 돌아와도 유지, 새로고침하면 처음처럼 모두 접힘) */
+const collapsedMemo = new Map<string, boolean>();
+
+/** 소속·구분·직원·휴가 종류 묶음 (처음엔 접힘). 제목 앞 화살표로 접힘(›)·펼침(∨) 표시 */
 function Group({ title, empty, children }: { title: string; empty: string; children: ReactNode[] }) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsedState] = useState(() => collapsedMemo.get(title) ?? true);
+  const setCollapsed = (update: (v: boolean) => boolean) =>
+    setCollapsedState((v) => {
+      const next = update(v);
+      collapsedMemo.set(title, next);
+      return next;
+    });
   return (
     <div className={["cal-filter-group", collapsed && "is-collapsed"].filter(Boolean).join(" ")}>
       <button
@@ -153,9 +169,12 @@ export function CalendarFilterPanel({
   const categoriesQ = useCategories();
   // 지난 기록도 거를 수 있게 비활성 직원까지 (영구 삭제된 직원은 고를 수 없음)
   const employeesQ = useEmployees(true);
-  const error = departmentsQ.error ?? categoriesQ.error ?? employeesQ.error;
-  const pending = departmentsQ.isPending || categoriesQ.isPending || employeesQ.isPending;
-  const anyHidden = hidden.departments.length + hidden.categories.length + hidden.employeeIds.length > 0;
+  // 지난 휴가도 거를 수 있게 비활성 종류까지
+  const leaveTypesQ = useLeaveTypes(true);
+  const error = departmentsQ.error ?? categoriesQ.error ?? employeesQ.error ?? leaveTypesQ.error;
+  const pending = departmentsQ.isPending || categoriesQ.isPending || employeesQ.isPending || leaveTypesQ.isPending;
+  const anyHidden =
+    hidden.departments.length + hidden.categories.length + hidden.employeeIds.length + hidden.leaveTypeIds.length > 0;
   const openProps = (item: FilterItem) => {
     const open = sameItem(openItem, item);
     return { open, onOpen: () => onOpenItem(open ? null : item) };
@@ -217,6 +236,19 @@ export function CalendarFilterPanel({
                 />
               );
             })}
+          </Group>
+          <Group title="휴가 종류" empty="등록된 휴가 종류가 없습니다.">
+            {(leaveTypesQ.data ?? []).map((t) => (
+              <FilterRow
+                key={t.id}
+                name={t.name}
+                extra={!t.active && <span className="faint"> 비활성</span>}
+                {...PLAIN}
+                {...openProps({ kind: "leaveType", id: t.id, name: t.name })}
+                shown={!hidden.leaveTypeIds.includes(t.id)}
+                onShownChange={(shown) => onChange({ ...hidden, leaveTypeIds: flip(hidden.leaveTypeIds, t.id, shown) })}
+              />
+            ))}
           </Group>
         </>
       )}

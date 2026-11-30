@@ -27,6 +27,9 @@
   width: auto;
   min-width: 96px;
 }
+.year-select-nav {
+  display: inline-flex;
+}
 
 .holiday-name {
   gap: 2px 6px;

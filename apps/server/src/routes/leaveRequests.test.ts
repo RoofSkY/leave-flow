@@ -376,6 +376,13 @@ describe("휴가원 작성", () => {
     expect(await ids("?limit=2")).toEqual([c, b]);
     expect(await ids("?limit=2&offset=2")).toEqual([a]);
     expect(await ids("?limit=2&offset=3")).toEqual([]);
+    // 휴가 종류: 그 종류 항목이 하나라도 있는 휴가원
+    const d = await s.createOk([
+      { leaveTypeId: s.annual, startAt: "2026-10-06T10:00", endAt: "2026-10-06T19:00" },
+      { leaveTypeId: s.sick, startAt: "2026-10-07T10:00", endAt: "2026-10-07T19:00" },
+    ]);
+    expect(await ids(`?leaveTypeId=${s.sick}`)).toEqual([d.request.id]);
+    expect(await ids(`?leaveTypeId=${s.annual}`)).toEqual([d.request.id, c, b, a]);
     expect((await s.app.inject({ url: "/api/leave-requests?limit=0" })).statusCode).toBe(400);
     expect((await s.app.inject({ url: "/api/leave-requests?limit=2&offset=-1" })).statusCode).toBe(400);
   });

@@ -12,6 +12,10 @@ import { Button } from "../components/ui/index.tsx";
 import { localToday } from "../lib/format.ts";
 import { qk } from "../lib/queries.ts";
 
+/** 달력 필터 숨김 상태 (앱 메모리: 출력 화면 등에 갔다가 돌아와도 유지, 새로고침하면 처음처럼) */
+let lastHidden = NOTHING_HIDDEN;
+let lastShowCancelled = false;
+
 const NARROW = "(max-width: 960px)";
 const isNarrow = () => window.matchMedia(NARROW).matches;
 
@@ -27,9 +31,13 @@ function PanelClose({ onClose }: { onClose: () => void }) {
 export function CalendarPage() {
   const [editor, setEditor] = useState<{ key: number; target: EditorTarget } | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
-  const [showCancelled, setShowCancelled] = useState(false);
+  const [showCancelled, setShowCancelled] = useState(lastShowCancelled);
   // 달력만 거름 (부재자 패널은 항상 전체)
-  const [hidden, setHidden] = useState(NOTHING_HIDDEN);
+  const [hidden, setHidden] = useState(lastHidden);
+  useEffect(() => {
+    lastHidden = hidden;
+    lastShowCancelled = showCancelled;
+  }, [hidden, showCancelled]);
   // 필터에서 이름을 누른 항목: 왼쪽 패널 옆에 그 휴가원 목록 (달력 위에 겹쳐 뜸)
   // 닫을 때는 들어가는 애니메이션이 끝난 뒤에 뗌
   const [listItem, setListItem] = useState<FilterItem | null>(null);

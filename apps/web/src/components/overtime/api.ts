@@ -24,7 +24,8 @@ export const overtimeApi = {
   print: (id: number) => api.post<OvertimePrintData>(`/api/overtime/${id}/print`),
 };
 
-export function useOvertimeList(params: { kind: OvertimeKind; year: number; status: "active" | "all" }) {
+/** 기간 [from, to]: 일반 = 근무 시작일, 요원·시상 = 지급일 기준 */
+export function useOvertimeList(params: { kind: OvertimeKind; from: string; to: string; status: "active" | "all" }) {
   return useQuery({
     queryKey: qk.overtimeList(params),
     queryFn: () => api.get<OvertimeRequest[]>(`/api/overtime${qs(params)}`),

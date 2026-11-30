@@ -157,6 +157,23 @@
   flex-wrap: wrap;
   gap: 1mm 5mm;
 }
+.doc-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+}
+/* 글자 크기에 맞춘 테두리 상자, √는 가운데 */
+.doc-check-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.95em;
+  height: 0.95em;
+  border: 1px solid #000;
+  font-size: 1em;
+  line-height: 1;
+  font-weight: 700;
+}
 .doc-box {
   border: 1px dotted #000;
   padding: 3mm;

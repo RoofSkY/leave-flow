@@ -95,6 +95,12 @@ function monthRange(month: string): { from: string; to: string } {
   return { from, to: addDays(from, MONTH_WEEKS * 7 - 1) };
 }
 
+/**
+ * 마지막으로 보던 화면 (보기 방식 + 첫 날). 출력 화면 등에 갔다가 돌아와도 그 화면으로.
+ * 앱 메모리에만 두므로 새로고침하면 오늘이 든 월 보기로
+ */
+let lastShown: { view: ViewType; from: string } | null = null;
+
 /** 보이는 날 중 가장 많은 날이 속한 달 (같으면 앞 달) */
 function mainMonth(from: string, to: string): string {
   const counts = new Map<string, number>();
@@ -254,9 +260,15 @@ export function LeaveCalendar({
 }) {
   const calRef = useRef<FullCalendar>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState<ViewType>(MONTH_VIEW);
-  const [range, setRange] = useState(() => monthRange(monthOf(localToday())));
+  const [saved] = useState(() => lastShown);
+  const [view, setView] = useState<ViewType>(saved?.view ?? MONTH_VIEW);
+  const [range, setRange] = useState(() =>
+    saved
+      ? { from: saved.from, to: addDays(saved.from, saved.view === WEEK_VIEW ? 6 : MONTH_WEEKS * 7 - 1) }
+      : monthRange(monthOf(localToday())),
+  );
   const [initialDate] = useState(range.from);
+  const [initialView] = useState(view);
   const month = useMemo(() => mainMonth(range.from, range.to), [range.from, range.to]);
   const title = view === WEEK_VIEW ? rangeTitle(range.from, range.to) : rangeTitle(`${month}-01`, `${month}-01`);
 
@@ -270,6 +282,10 @@ export function LeaveCalendar({
   const api = (): CalendarApi | undefined => calRef.current?.getApi();
 
   useEffect(() => onMonthChange(month), [month, onMonthChange]);
+
+  useEffect(() => {
+    lastShown = { view, from: range.from };
+  }, [view, range.from]);
 
   // 공휴일 조회가 실패하면 공휴일 없이 표시
   const holidayMap = useMemo<HolidayMap>(() => {
@@ -288,6 +304,7 @@ export function LeaveCalendar({
     const visible = (eventsQ.data ?? []).filter(
       (e) =>
         (showCancelled || e.status === "active") &&
+        !hidden.leaveTypeIds.includes(e.leaveTypeId) &&
         isShown(hidden, { id: e.employeeId, department: e.department, category: e.category }),
     );
     for (const e of view === WEEK_VIEW ? visible : mergeRuns(visible, holidayMap)) {
@@ -594,7 +611,7 @@ export function LeaveCalendar({
           plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
           locale={koLocale}
           views={{ [MONTH_VIEW]: { type: "dayGrid", duration: { weeks: MONTH_WEEKS } } }}
-          initialView={MONTH_VIEW}
+          initialView={initialView}
           initialDate={initialDate}
           headerToolbar={false}
           firstDay={0}

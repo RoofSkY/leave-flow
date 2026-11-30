@@ -312,14 +312,6 @@
 .lf-list-filters .select {
   width: auto;
 }
-.lf-list-range {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.lf-list-range .input {
-  width: 150px;
-}
 .lf-list-count {
   margin-left: auto;
   font-size: 13px;

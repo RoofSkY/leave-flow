@@ -21,6 +21,62 @@ export function ReturnIcon() {
   );
 }
 
+/** 필터 (깔때기) */
+export function FilterIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M2.5 3h11L9.5 8v4.5l-3 1.5V8z" />
+    </svg>
+  );
+}
+
+/** 필터 모두 해제 (원형 화살표) */
+export function ResetIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M13 8a5 5 0 1 1-1.46-3.54M13 2.5v3h-3" />
+    </svg>
+  );
+}
+
+/** 칩 지우기 (X) */
+export function CloseIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      aria-hidden
+    >
+      <path d="M3 3l6 6M9 3l-6 6" />
+    </svg>
+  );
+}
+
 export function ChevronIcon({ dir, size = 16 }: { dir: "up" | "down" | "right"; size?: number }) {
   return (
     <svg

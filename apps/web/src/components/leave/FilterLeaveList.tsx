@@ -8,6 +8,7 @@ const KIND_LABEL: Record<FilterItem["kind"], string> = {
   department: "소속",
   category: "구분",
   employee: "직원",
+  leaveType: "휴가 종류",
   cancelled: "상태",
 };
 
@@ -64,6 +65,7 @@ export function FilterLeaveList({
     employeeId: item.kind === "employee" ? item.id : undefined,
     department: item.kind === "department" ? item.name : undefined,
     category: item.kind === "category" ? item.name : undefined,
+    leaveTypeId: item.kind === "leaveType" ? item.id : undefined,
   });
   const title = item.kind === "cancelled" ? "취소된 휴가" : item.name;
   const rows = list.data ?? [];

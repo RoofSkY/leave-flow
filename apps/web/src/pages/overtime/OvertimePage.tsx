@@ -3,10 +3,19 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
-  EmployeeFilter,
+  FilterButton,
+  FilterPanel,
+  FilterSection,
+  PickedChips,
+  useEmployeeChips,
+  usePeriodParams,
+} from "../../components/form/ChipFilter.tsx";
+import {
+  NO_FILTER,
   filterFromParams,
   useEmployeeFilterMatch,
   withFilterParams,
+  type EmployeeFilterValue,
 } from "../../components/form/EmployeeFilter.tsx";
 import { GeneralOvertimeEditor } from "../../components/overtime/GeneralOvertimeEditor.tsx";
 import { SoldierOvertimeEditor } from "../../components/overtime/SoldierOvertimeEditor.tsx";
@@ -20,13 +29,12 @@ import {
   EmptyState,
   ErrorText,
   PageHeader,
-  Select,
   Spinner,
   useConfirm,
   useToast,
 } from "../../components/ui/index.tsx";
 import { errorMessage } from "../../lib/api.ts";
-import { currentYear, formatDateKo, formatRangeKo, formatTimestamp } from "../../lib/format.ts";
+import { formatDateKo, formatRangeKo, formatTimestamp } from "../../lib/format.ts";
 import { invalidateLeaveData } from "../../lib/queries.ts";
 
 const KINDS: OvertimeKind[] = ["general", "soldier", "award"];
@@ -35,8 +43,8 @@ const KINDS: OvertimeKind[] = ["general", "soldier", "award"];
 export function OvertimePage() {
   const [params, setParams] = useSearchParams();
   const kind = KINDS.find((k) => k !== "general" && k === params.get("tab")) ?? "general";
-  const thisYear = currentYear();
-  const year = Number(params.get("year")) || thisYear;
+  // 조회 기간 (기본은 올해 전체): 일반 = 근무 시작일, 요원·시상 = 지급일 기준
+  const period = usePeriodParams(params, setParams);
   const includeCancelled = params.get("cancelled") === "1";
   const filter = filterFromParams(params);
   const setParam = (key: string, value: string | null) =>
@@ -50,19 +58,18 @@ export function OvertimePage() {
       { replace: true },
     );
 
-  const list = useOvertimeList({ kind, year, status: includeCancelled ? "all" : "active" });
+  const list = useOvertimeList({ kind, from: period.from, to: period.to, status: includeCancelled ? "all" : "active" });
   const accrual = useAccrualTypes();
   const matches = useEmployeeFilterMatch(filter);
+  const setFilter = (f: EmployeeFilterValue) => setParams((prev) => withFilterParams(prev, f), { replace: true });
+  const employeeChips = useEmployeeChips(filter, setFilter);
+  const [filterOpen, setFilterOpen] = useState(false);
   const qc = useQueryClient();
   const confirm = useConfirm();
   const toast = useToast();
   const navigate = useNavigate();
   const [editing, setEditing] = useState<{ kind: OvertimeKind; request: OvertimeRequest | null } | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
-
-  const years = [...new Set([thisYear + 1, ...Array.from({ length: 6 }, (_, i) => thisYear - i), year])].sort(
-    (a, b) => b - a,
-  );
 
   /** 확인 창에 보여 줄 적립 내용: "보상휴가 1인당 2시간 30분" / "요원휴가 박요원 1일, 최요원 2일" */
   const accrualText = (r: OvertimeRequest) => {
@@ -118,17 +125,19 @@ export function OvertimePage() {
     await run(r.id, () => overtimeApi.restore(r.id), reAccrue ? "복구했습니다. 휴가를 다시 적립했습니다." : "복구했습니다.");
   };
 
-  /** 저장한 신청서가 다른 연도 목록에 들어가면 (예: 1월 초에 작년 12월 근무 작성) 그 연도로 옮겨 바로 보이게 */
+  /** 저장한 신청서가 조회 기간 밖이면 (예: 1월 초에 작년 12월 근무 작성) 그 연도 전체로 옮겨 바로 보이게 */
   const showSavedYear = (r: OvertimeRequest) => {
-    const y = Number((r.kind === "general" ? r.workStartAt : r.paidOn)?.slice(0, 4));
-    if (!y || y === year) return;
-    setParam("year", y === thisYear ? null : String(y));
-    toast(`${y}년 목록으로 이동했습니다.`);
+    const date = (r.kind === "general" ? r.workStartAt : r.paidOn)?.slice(0, 10);
+    if (!date || (date >= period.from && date <= period.to)) return;
+    const y = date.slice(0, 4);
+    period.setPeriod(`${y}-01-01`, `${y}-12-31`);
+    toast(`조회 기간을 ${y}년으로 바꿨습니다.`);
   };
 
   const all = list.data ?? [];
   // 대상자 중 한 명이라도 맞으면
   const rows = all.filter((r) => r.targets.some((t) => matches(t.employeeId)));
+  const picked = [...employeeChips.picked, ...period.picked];
 
   return (
     <div className="page">
@@ -158,21 +167,10 @@ export function OvertimePage() {
           ))}
         </div>
         <div className="ot-filters">
-          <Select
-            value={year}
-            aria-label="연도"
-            onChange={(e) => setParam("year", Number(e.target.value) === thisYear ? null : e.target.value)}
-          >
-            {years.map((y) => (
-              <option key={y} value={y}>
-                {y}년
-              </option>
-            ))}
-          </Select>
-          <EmployeeFilter
-            value={filter}
-            onChange={(f) => setParams((prev) => withFilterParams(prev, f), { replace: true })}
-            hint="신청서는 대상자 중 한 명이라도 맞으면 보입니다."
+          <FilterButton
+            count={picked.length}
+            open={filterOpen}
+            onToggle={() => setFilterOpen((v) => !v)}
           />
           <Checkbox
             label="취소된 것 포함"
@@ -181,6 +179,24 @@ export function OvertimePage() {
           />
         </div>
       </div>
+      <FilterPanel open={filterOpen} hint="신청서는 대상자 중 한 명이라도 맞으면 보입니다.">
+        <FilterSection>{employeeChips.rows}</FilterSection>
+        <FilterSection>{period.row}</FilterSection>
+      </FilterPanel>
+      <PickedChips
+        items={picked}
+        onResetAll={() =>
+          setParams(
+            (prev) => {
+              const next = withFilterParams(prev, NO_FILTER);
+              next.delete("from");
+              next.delete("to");
+              return next;
+            },
+            { replace: true },
+          )
+        }
+      />
 
       {list.isPending ? (
         <Spinner />
@@ -189,7 +205,7 @@ export function OvertimePage() {
       ) : all.length > 0 && rows.length === 0 ? (
         <EmptyState title="조건에 맞는 신청서가 없습니다." />
       ) : rows.length === 0 ? (
-        <EmptyState title={`${year}년 ${KIND_LABEL[kind]} 신청서가 없습니다.`}>
+        <EmptyState title={`조회 기간에 ${KIND_LABEL[kind]} 신청서가 없습니다.`}>
           <Button onClick={() => setEditing({ kind, request: null })}>새 신청서 작성</Button>
         </EmptyState>
       ) : (

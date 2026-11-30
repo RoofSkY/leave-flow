@@ -64,7 +64,7 @@ export function findOvertime(db: Db, id: number): OvertimeRequest {
 
 export function listOvertime(
   db: Db,
-  q: { kind?: OvertimeKind; status: DocStatus | "all"; year?: number },
+  q: { kind?: OvertimeKind; status: DocStatus | "all"; year?: number; from?: string; to?: string },
 ): OvertimeRequest[] {
   const where: string[] = [];
   const params: (string | number)[] = [];
@@ -82,6 +82,16 @@ export function listOvertime(
       "((kind = 'general' AND substr(work_start_at, 1, 4) = ?) OR (kind <> 'general' AND substr(paid_on, 1, 4) = ?))",
     );
     params.push(String(q.year), String(q.year));
+  }
+  // 기간 [from, to]: 기준 날짜는 연도와 같음 (일반 = 근무 시작일, 요원·시상 = 지급일)
+  const baseDate = "(CASE WHEN kind = 'general' THEN substr(work_start_at, 1, 10) ELSE paid_on END)";
+  if (q.from !== undefined) {
+    where.push(`${baseDate} >= ?`);
+    params.push(q.from);
+  }
+  if (q.to !== undefined) {
+    where.push(`${baseDate} <= ?`);
+    params.push(q.to);
   }
   const sql = `SELECT * FROM overtime_requests ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
     ORDER BY created_at DESC, id DESC`;

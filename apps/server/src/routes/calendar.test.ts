@@ -49,6 +49,7 @@ describe("달력 일정", () => {
       department: "아동사업부",
       category: "",
       color: "#ff0000",
+      leaveTypeId: s.annual,
       leaveTypeName: "연차",
       startAt: "2026-09-30T10:00",
       endAt: "2026-10-01T19:00",
@@ -85,7 +86,7 @@ describe("달력 일정", () => {
     await s.create(s.hong, [{ startAt: "2026-10-21T10:00", endAt: "2026-10-21T19:00" }]);
     execute(s.db, "UPDATE employees SET department = '가족사업부', category = '강사' WHERE id = ?", [s.hong]);
     const [ev] = (await s.app.inject({ url: "/api/calendar/events?from=2026-10-19&to=2026-10-25" })).json<CalendarEvent[]>();
-    expect(ev).toMatchObject({ employeeId: s.hong, department: "가족사업부", category: "강사" });
+    expect(ev).toMatchObject({ employeeId: s.hong, department: "가족사업부", category: "강사", leaveTypeId: s.annual });
   });
 
   it("기간이 없거나 잘못되면 400", async () => {

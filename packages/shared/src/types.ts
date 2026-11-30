@@ -261,6 +261,8 @@ export interface CalendarEvent {
   department: string;
   category: string;
   color: string;
+  /** 달력 필터용 */
+  leaveTypeId: number;
   leaveTypeName: string;
   startAt: string;
   endAt: string;

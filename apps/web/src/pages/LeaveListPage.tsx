@@ -1,16 +1,17 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { dayMinutesOf, formatLeaveMinutes, formatPeriod, isDateString, needsReprint, type LeaveRequest } from "@leave-flow/shared";
+import { dayMinutesOf, formatLeaveMinutes, formatPeriod, needsReprint, type LeaveRequest } from "@leave-flow/shared";
 import { useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { DateInput } from "../components/form/index.tsx";
 import { LeaveDetailModal } from "../components/leave/LeaveDetailModal.tsx";
 import { LeaveEditor, type EditorTarget } from "../components/leave/LeaveEditor.tsx";
+import { LeaveListFilter, PRINT_FILTERS, type PrintFilter } from "../components/leave/LeaveListFilter.tsx";
 import { requestPeriods, useLeaveRequests, type LeaveListStatus } from "../components/leave/leaveQueries.ts";
 import {
-  EmployeeFilter,
+  NO_FILTER,
   filterFromParams,
   useEmployeeFilterMatch,
   withFilterParams,
+  type EmployeeFilterValue,
 } from "../components/form/EmployeeFilter.tsx";
 import {
   Badge,
@@ -19,54 +20,42 @@ import {
   EmptyState,
   ErrorText,
   PageHeader,
-  Select,
   Spinner,
 } from "../components/ui/index.tsx";
+import { FilterButton, usePeriodParams } from "../components/form/ChipFilter.tsx";
 import { currentYear, formatDateKo, formatTimestamp } from "../lib/format.ts";
-import { qk } from "../lib/queries.ts";
+import { qk, useLeaveTypes } from "../lib/queries.ts";
 import "../components/leave/leave.css";
 
-const STATUS_OPTIONS: [LeaveListStatus, string][] = [
-  ["active", "신청"],
-  ["cancelled", "취소됨"],
-  ["all", "전체"],
-];
-
-type PrintFilter = "" | "none" | "reprint";
-const PRINT_OPTIONS: [PrintFilter, string][] = [
-  ["", "출력 상태 전체"],
-  ["none", "출력 안 함"],
-  ["reprint", "다시 출력 필요"],
-];
-
 function printMatches(r: LeaveRequest, filter: PrintFilter): boolean {
+  if (filter === "done") return !!r.lastPrintedAt && !needsReprint(r);
   if (filter === "none") return !r.lastPrintedAt;
-  if (filter === "reprint") return needsReprint(r);
-  return true;
+  return needsReprint(r);
 }
-
-/** 주소의 날짜(?from=&to=). 없거나 잘못되면 기본값 */
-const dateParam = (value: string | null, fallback: string) => (value && isDateString(value) ? value : fallback);
 
 /** 사용 시간 합계 (1일 = 휴가원에 저장된 근무시간 기준) */
 function totalText(r: LeaveRequest): string {
   return formatLeaveMinutes(r.totalMinutes, dayMinutesOf(r));
 }
 
-/** 휴가원 목록 (/leave-requests): 기간·상태·직원 필터로 찾아 상세에서 수정·취소·복구·출력 */
+/** 휴가원 목록 (/leave-requests): 기간·상태·직원·휴가 종류 필터로 찾아 상세에서 수정·취소·복구·출력 */
 export function LeaveListPage() {
   const [params, setParams] = useSearchParams();
   const thisYear = currentYear();
   // 조회 기간: 기본은 올해 전체
-  const defaultFrom = `${thisYear}-01-01`;
-  const defaultTo = `${thisYear}-12-31`;
-  const from = dateParam(params.get("from"), defaultFrom);
-  const to = dateParam(params.get("to"), defaultTo);
+  const period = usePeriodParams(params, setParams);
+  const { from, to } = period;
   const filter = filterFromParams(params);
   const statusParam = params.get("status");
-  const status: LeaveListStatus = statusParam === "cancelled" || statusParam === "all" ? statusParam : "active";
-  const printParam = params.get("print");
-  const printFilter: PrintFilter = printParam === "none" || printParam === "reprint" ? printParam : "";
+  // 신청 상태: 기본은 고르지 않음 = 신청·취소 모두
+  const status: LeaveListStatus = statusParam === "active" || statusParam === "cancelled" ? statusParam : "all";
+  // 출력 상태(?print=, 여러 번): 고른 것 중 하나라도 맞으면 보임. 없으면 전체
+  const printFilters = PRINT_FILTERS.filter((f) => params.getAll("print").includes(f));
+  // 휴가 종류(?type=, 여러 번): 휴가원 안에 고른 종류 항목이 하나라도 있으면 보임
+  const typeIds = params
+    .getAll("type")
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n > 0);
   const setParam = (key: string, value: string | null) =>
     setParams(
       (prev) => {
@@ -80,6 +69,8 @@ export function LeaveListPage() {
 
   const list = useLeaveRequests({ status, from, to });
   const matches = useEmployeeFilterMatch(filter);
+  // 예전 휴가원도 거를 수 있게 비활성 종류까지
+  const leaveTypes = useLeaveTypes(true);
   const qc = useQueryClient();
 
   const [editor, setEditor] = useState<{ key: number; target: EditorTarget } | null>(null);
@@ -91,28 +82,34 @@ export function LeaveListPage() {
   };
 
   const all = list.data ?? [];
-  const rows = all.filter((r) => printMatches(r, printFilter) && matches(r.employeeId));
-  // 기간 바꾸기: 시작일이 종료일보다 늦어지면 다른 쪽도 같은 날로. 기본값이면 주소에서 뺌
-  const setPeriod = (nextFrom: string, nextTo: string) =>
+  const rows = all.filter(
+    (r) =>
+      (printFilters.length === 0 || printFilters.some((f) => printMatches(r, f))) &&
+      matches(r.employeeId) &&
+      (typeIds.length === 0 || r.items.some((it) => typeIds.includes(it.leaveTypeId))),
+  );
+  const setEmployeeFilter = (f: EmployeeFilterValue) => setParams((prev) => withFilterParams(prev, f), { replace: true });
+  // 여러 번 붙는 주소 값(?type=1&type=2) 바꾸기
+  const setMulti = (key: string, values: readonly (string | number)[]) =>
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        if (nextFrom === defaultFrom) next.delete("from");
-        else next.set("from", nextFrom);
-        if (nextTo === defaultTo) next.delete("to");
-        else next.set("to", nextTo);
+        next.delete(key);
+        for (const v of values) next.append(key, String(v));
         return next;
       },
       { replace: true },
     );
-  const changeFrom = (v: string) => {
-    const f = isDateString(v) ? v : defaultFrom;
-    setPeriod(f, f > to ? f : to);
-  };
-  const changeTo = (v: string) => {
-    const t = isDateString(v) ? v : defaultTo;
-    setPeriod(t < from ? t : from, t);
-  };
+  const setTypeIds = (ids: number[]) => setMulti("type", ids);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filterCount =
+    filter.departments.length +
+    filter.categories.length +
+    filter.employeeIds.length +
+    typeIds.length +
+    (status !== "all" ? 1 : 0) +
+    printFilters.length +
+    period.picked.length;
 
   return (
     <div className="page">
@@ -127,37 +124,33 @@ export function LeaveListPage() {
       />
 
       <div className="lf-list-filters">
-        <EmployeeFilter value={filter} onChange={(f) => setParams((prev) => withFilterParams(prev, f), { replace: true })} />
-        <div className="lf-list-range" role="group" aria-label="조회 기간">
-          <DateInput value={from} onChange={changeFrom} ariaLabel="시작일" />
-          <span className="muted">~</span>
-          <DateInput value={to} min={from} onChange={changeTo} ariaLabel="종료일" />
-        </div>
-        <Select
-          value={status}
-          aria-label="상태"
-          onChange={(e) => setParam("status", e.target.value === "active" ? null : e.target.value)}
-        >
-          {STATUS_OPTIONS.map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </Select>
-        <Select
-          value={printFilter}
-          aria-label="출력 상태"
-          onChange={(e) => setParam("print", e.target.value || null)}
-        >
-          {PRINT_OPTIONS.map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </Select>
+        <FilterButton count={filterCount} open={filterOpen} onToggle={() => setFilterOpen((v) => !v)} />
         {list.data && <span className="lf-list-count muted">{rows.length}건</span>}
         {list.isFetching && !list.isPending && <span className="spinner" aria-label="불러오는 중" />}
       </div>
+      <LeaveListFilter
+        open={filterOpen}
+        employee={filter}
+        onEmployeeChange={setEmployeeFilter}
+        leaveTypes={leaveTypes.data ?? []}
+        typeIds={typeIds}
+        onTypeIdsChange={setTypeIds}
+        status={status}
+        onStatusChange={(v) => setParam("status", v === "all" ? null : v)}
+        printFilters={printFilters}
+        onPrintFiltersChange={(fs) => setMulti("print", fs)}
+        period={period}
+        onResetAll={() =>
+          setParams(
+            (prev) => {
+              const next = withFilterParams(prev, NO_FILTER);
+              for (const key of ["type", "status", "print", "from", "to"]) next.delete(key);
+              return next;
+            },
+            { replace: true },
+          )
+        }
+      />
 
       {list.isPending ? (
         <Spinner />

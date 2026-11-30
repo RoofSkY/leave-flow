@@ -1,8 +1,9 @@
 import { currentYear } from "../../lib/format.ts";
+import { ChevronIcon } from "../ui/icons.tsx";
 import { Button, Select } from "../ui/index.tsx";
 import "./admin-reports.css";
 
-/** 연도 고르기: [‹] [2026년] [›] */
+/** 연도 고르기: [2026년] [∧] [∨] (달력의 이전·다음 달 버튼과 같은 모양) */
 export function YearSelect({ value, onChange }: { value: number; onChange: (year: number) => void }) {
   const now = currentYear();
   const first = Math.min(now - 5, value);
@@ -11,9 +12,6 @@ export function YearSelect({ value, onChange }: { value: number; onChange: (year
   for (let y = last; y >= first; y--) years.push(y);
   return (
     <div className="year-select" role="group" aria-label="연도">
-      <Button size="sm" variant="ghost" icon title="이전 연도" aria-label="이전 연도" onClick={() => onChange(value - 1)}>
-        ‹
-      </Button>
       <Select value={value} aria-label="연도 선택" onChange={(e) => onChange(Number(e.target.value))}>
         {years.map((y) => (
           <option key={y} value={y}>
@@ -21,9 +19,18 @@ export function YearSelect({ value, onChange }: { value: number; onChange: (year
           </option>
         ))}
       </Select>
-      <Button size="sm" variant="ghost" icon title="다음 연도" aria-label="다음 연도" onClick={() => onChange(value + 1)}>
-        ›
-      </Button>
+      <div className="year-select-nav">
+        {(
+          [
+            [-1, "up", "이전 연도"],
+            [1, "down", "다음 연도"],
+          ] as const
+        ).map(([dir, icon, label]) => (
+          <Button key={dir} variant="ghost" icon title={label} aria-label={label} onClick={() => onChange(value + dir)}>
+            <ChevronIcon dir={icon} />
+          </Button>
+        ))}
+      </div>
     </div>
   );
 }

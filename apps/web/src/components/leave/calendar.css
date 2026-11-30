@@ -170,7 +170,7 @@
   height: 22px;
   padding: 0 4px;
   border-radius: 11px;
-  color: var(--text-muted);
+  color: color-mix(in srgb, var(--text) 60%, var(--text-muted));
   font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -438,16 +438,11 @@
   margin: 0;
   cursor: inherit;
 }
+/* 접기 화살표: 늘 보임 (접힘 ›, 펼침 ∨) */
 .cal-filter-fold {
   display: inline-flex;
   width: 12px;
   color: var(--text-muted);
-  visibility: hidden;
-}
-.cal-filter-title:hover .cal-filter-fold,
-.cal-filter-title:focus-visible .cal-filter-fold,
-.cal-filter-group.is-collapsed .cal-filter-fold {
-  visibility: visible;
 }
 /* 소속·구분·직원 제목 아래 항목은 한 칸 들여씀 */
 .cal-filter-title ~ .cal-filter-row {

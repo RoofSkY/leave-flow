@@ -732,7 +732,7 @@ describe("변경 이력 직원 필터", () => {
 });
 
 describe("목록", () => {
-  it("종류·연도·상태 필터, 최근 작성순", async () => {
+  it("종류·연도·기간·상태 필터, 최근 작성순", async () => {
     const t = await setup();
     const g2026 = (await post<OvertimeRequest>(t, "/api/overtime", generalBody([t.hong], t.comp))).body.id;
     const g2025 = (
@@ -772,6 +772,11 @@ describe("목록", () => {
     expect(await ids("?kind=award&year=2026")).toEqual([]);
     expect(await ids("?year=2025")).toEqual([a2025, s2025, g2025]);
     expect(await ids("?year=2026&status=all")).toEqual([s2026, g2026]);
+    // 기간: 일반 = 근무 시작일(g2026 10-10, g2025 12-31), 요원·시상 = 지급일(s2026 10-15, s2025 12-20, a2025 11-01)
+    expect(await ids("?from=2025-12-01&to=2026-10-12&status=all")).toEqual([s2025, g2025, g2026]);
+    expect(await ids("?from=2026-10-15")).toEqual([s2026]);
+    expect(await ids("?to=2025-11-30")).toEqual([a2025]);
+    expect((await get(t, "/api/overtime?from=2026-13-01")).status).toBe(400);
 
     expect((await get(t, "/api/overtime?kind=x")).status).toBe(400);
     expect((await get(t, "/api/overtime?status=x")).status).toBe(400);

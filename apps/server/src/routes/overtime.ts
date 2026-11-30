@@ -2,7 +2,7 @@ import type { DocStatus, OvertimeKind } from "@leave-flow/shared";
 import type { FastifyInstance } from "fastify";
 import type { AppContext } from "../context.ts";
 import { badRequest } from "../lib/errors.ts";
-import { clientIp, parseId, queryInt, queryStr } from "../lib/http.ts";
+import { clientIp, dateQuery, parseId, queryInt, queryStr } from "../lib/http.ts";
 import {
   cancelOvertime,
   createOvertime,
@@ -16,7 +16,7 @@ import {
 
 /** 시간외근무 신청서 (일반 / 사회복무요원 특별휴가 / 특별휴가(시상)). 적립 규칙은 services/overtime.ts */
 export function registerOvertimeRoutes(app: FastifyInstance, ctx: AppContext): void {
-  // GET /api/overtime?kind=general|soldier|award&status=active|cancelled|all&year=
+  // GET /api/overtime?kind=general|soldier|award&status=active|cancelled|all&year=&from=&to=
   app.get("/overtime", async (req) => {
     const kind = queryStr(req.query, "kind");
     if (kind !== undefined && kind !== "general" && kind !== "soldier" && kind !== "award") {
@@ -30,6 +30,8 @@ export function registerOvertimeRoutes(app: FastifyInstance, ctx: AppContext): v
       kind: kind as OvertimeKind | undefined,
       status: status as DocStatus | "all",
       year: queryInt(req.query, "year"),
+      from: dateQuery(req.query, "from"),
+      to: dateQuery(req.query, "to"),
     });
   });
 

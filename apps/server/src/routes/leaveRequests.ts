@@ -53,7 +53,8 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
   };
 
   // 목록: 첫 항목 시작 내림차순. from/to 는 항목 기간이 겹치는 휴가원
-  // department/category 는 직원의 지금 소속·구분, limit/offset 은 나눠 불러오기 (달력 필터 항목별 목록)
+  // department/category 는 직원의 지금 소속·구분, leaveTypeId 는 그 종류 항목이 있는 휴가원,
+  // limit/offset 은 나눠 불러오기 (달력 필터 항목별 목록)
   app.get("/leave-requests", async (req) => {
     const employeeId = queryInt(req.query, "employeeId");
     const status = queryStr(req.query, "status") ?? "active";
@@ -64,6 +65,7 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
     const to = dateQuery(req.query, "to");
     const department = queryStr(req.query, "department");
     const category = queryStr(req.query, "category");
+    const leaveTypeId = queryInt(req.query, "leaveTypeId");
     const limit = queryInt(req.query, "limit");
     const offset = queryInt(req.query, "offset") ?? 0;
     if (limit !== undefined && limit < 1) throw badRequest("limit 값이 올바르지 않습니다.");
@@ -81,6 +83,10 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
     if (category !== undefined) {
       where.push("r.employee_id IN (SELECT id FROM employees WHERE category = ?)");
       params.push(category);
+    }
+    if (leaveTypeId !== undefined) {
+      where.push("EXISTS (SELECT 1 FROM leave_request_items i WHERE i.request_id = r.id AND i.leave_type_id = ?)");
+      params.push(leaveTypeId);
     }
     if (status !== "all") {
       where.push("r.status = ?");

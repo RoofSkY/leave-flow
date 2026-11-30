@@ -20,7 +20,7 @@ import { typeLabelSql } from "../services/queries.ts";
 function itemsInRange(db: Db, from: string, to: string, includeCancelled: boolean): Row[] {
   return queryAll(
     db,
-    `SELECT i.id AS item_id, i.request_id, i.start_at, i.end_at, i.minutes, i.minutes_by_date,
+    `SELECT i.id AS item_id, i.request_id, i.leave_type_id, i.start_at, i.end_at, i.minutes, i.minutes_by_date,
             r.employee_id, r.employee_name, r.status, r.work_days, r.work_start, r.work_end,
             e.color, e.department, e.category, ${typeLabelSql("t")} AS type_name
        FROM leave_request_items i
@@ -62,6 +62,7 @@ export function registerCalendarRoutes(app: FastifyInstance, ctx: AppContext): v
           department: String(r.department),
           category: String(r.category),
           color: String(r.color),
+          leaveTypeId: toNum(r.leave_type_id),
           leaveTypeName: String(r.type_name),
           startAt: String(r.start_at),
           endAt: String(r.end_at),

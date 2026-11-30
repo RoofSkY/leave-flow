@@ -42,6 +42,8 @@ interface LeavePagedParams {
   /** 직원의 지금 소속·구분 */
   department?: string;
   category?: string;
+  /** 그 종류 항목이 있는 휴가원 */
+  leaveTypeId?: number;
   status: LeaveListStatus;
 }
 
