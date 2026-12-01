@@ -244,6 +244,79 @@
   padding: 8px 10px;
   color: var(--text-faint);
 }
+/* 문서 상세 창의 기록 (DocHistory): 창이 좁으므로 변경 전·후를 위아래로 */
+.doc-history {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.doc-history-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.doc-history-toggle .faint {
+  font-size: 12px;
+  font-weight: 400;
+}
+.doc-history-caret {
+  display: inline-block;
+  transition: transform 0.15s;
+}
+.doc-history-caret.is-open {
+  transform: rotate(90deg);
+}
+.doc-history-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.doc-history-list > li {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.doc-history-list > li:last-child {
+  border-bottom: none;
+}
+.doc-history-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.doc-history-summary {
+  flex: 1;
+  min-width: 160px;
+  overflow-wrap: anywhere;
+}
+.doc-history-list .audit-diff {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 6px;
+}
+.doc-history-list .audit-json {
+  max-height: 220px;
+}
 .audit-diff-hint {
   font-size: 12px;
 }

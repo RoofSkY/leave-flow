@@ -30,6 +30,26 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   update_app: "업데이트",
 };
 
+/** 작업 배지 색 (변경 이력 화면·문서 상세의 기록) */
+export function actionTone(action: AuditAction): "danger" | "success" | "warning" | "accent" | undefined {
+  switch (action) {
+    case "create":
+    case "accrue":
+      return "success";
+    case "cancel":
+    case "delete":
+    case "deactivate":
+      return "danger";
+    case "recalculate":
+    case "restore_backup":
+      return "warning";
+    case "update":
+      return "accent";
+    default:
+      return undefined;
+  }
+}
+
 export const HOLIDAY_KIND_LABELS: Record<HolidayKind, string> = {
   public: "공휴일",
   center: "센터 휴무일",

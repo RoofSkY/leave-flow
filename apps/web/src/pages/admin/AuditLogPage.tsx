@@ -2,7 +2,7 @@ import { Fragment, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { AuditAction, AuditEntity, AuditLog, AuditLogPage as AuditLogPageData } from "@leave-flow/shared";
 import { AuditDiff } from "../../components/admin-reports/AuditDiff.tsx";
-import { ACTION_LABELS, ENTITY_LABELS } from "../../components/admin-reports/labels.ts";
+import { ACTION_LABELS, ENTITY_LABELS, actionTone } from "../../components/admin-reports/labels.ts";
 import "../../components/admin-reports/admin-reports.css";
 import { DateInput, EmployeeSelect } from "../../components/form/index.tsx";
 import { Badge, Button, EmptyState, ErrorText, Field, PageHeader, Select, Spinner } from "../../components/ui/index.tsx";
@@ -21,25 +21,6 @@ interface Filters {
 }
 
 const EMPTY_FILTERS: Filters = { from: "", to: "", entity: "", employeeId: null, action: "" };
-
-function actionTone(action: AuditAction): "danger" | "success" | "warning" | "accent" | undefined {
-  switch (action) {
-    case "create":
-    case "accrue":
-      return "success";
-    case "cancel":
-    case "delete":
-    case "deactivate":
-      return "danger";
-    case "recalculate":
-    case "restore_backup":
-      return "warning";
-    case "update":
-      return "accent";
-    default:
-      return undefined;
-  }
-}
 
 export function AuditLogPage() {
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);

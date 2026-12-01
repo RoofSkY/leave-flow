@@ -56,6 +56,30 @@ describe("GET /api/audit-logs", () => {
     expect((await get(app, "?entity=leave_request&action=cancel&employeeId=1&from=2026-10-02")).body.total).toBe(1);
   });
 
+  it("문서 하나의 기록 (entity + entityId), entityId 만 주면 400", async () => {
+    const { app, db } = await setup();
+    writeAudit(db, "192.168.100.22", { entity: "leave_request", entityId: 2, employeeId: 1, action: "create", summary: "휴가원 작성 2" }, "2026-10-04 10:00:00");
+    const one = await get(app, "?entity=leave_request&entityId=1");
+    expect(one.body.rows.map((r) => r.summary)).toEqual(["휴가원 취소 1", "휴가원 작성 1"]);
+    expect((await get(app, "?entity=leave_request&entityId=2")).body.rows.map((r) => r.summary)).toEqual(["휴가원 작성 2"]);
+    // 같은 번호라도 대상이 다르면 빠짐 (holiday #1)
+    expect((await get(app, "?entity=holiday&entityId=1")).body.total).toBe(2);
+    expect((await get(app, "?entityId=1")).status).toBe(400);
+  });
+
+  it("영구 삭제 뒤 같은 번호를 다시 쓴 문서는 새 기록만", async () => {
+    const { app, db } = await createTestApp();
+    const add = (at: string, action: "create" | "cancel" | "delete", summary: string) =>
+      writeAudit(db, "", { entity: "leave_request", entityId: 7, employeeId: 1, action, summary }, at);
+    add("2026-10-26 09:00:00", "create", "옛 문서 작성");
+    add("2026-10-26 09:10:00", "cancel", "옛 문서 취소");
+    add("2026-10-26 09:20:00", "delete", "옛 문서 영구 삭제");
+    add("2026-10-27 10:00:00", "create", "새 문서 작성");
+    const { body } = await get(app, "?entity=leave_request&entityId=7");
+    expect(body.rows.map((r) => r.summary)).toEqual(["새 문서 작성"]);
+    expect(body.total).toBe(1);
+  });
+
   it("페이지 나눔 (pageSize 최대 200)", async () => {
     const { app } = await setup();
     const p1 = await get(app, "?page=1&pageSize=2");

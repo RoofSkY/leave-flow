@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { dayMinutesOf, formatLeaveMinutes, needsReprint, type LeaveRequest, type LeaveSaveResult } from "@leave-flow/shared";
 import { useState } from "react";
 import { useNavigate } from "react-router";
+import { DocHistory } from "../admin-reports/DocHistory.tsx";
 import { Badge, Button, ColorDot, ErrorText, Modal, Spinner, useConfirm, useToast } from "../ui/index.tsx";
 import { api, errorMessage } from "../../lib/api.ts";
 import { formatDateKo, formatRangeKo, formatTimestamp } from "../../lib/format.ts";
@@ -193,6 +194,8 @@ ${periodsText(req)}
               </>
             )}
           </dl>
+
+          <DocHistory entity="leave_request" entityId={r.id} />
         </div>
       )}
     </Modal>

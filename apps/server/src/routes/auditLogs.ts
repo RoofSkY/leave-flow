@@ -40,14 +40,17 @@ const ACTIONS: Record<AuditAction, true> = {
 };
 
 export function registerAuditLogRoutes(app: FastifyInstance, ctx: AppContext): void {
-  // GET /api/audit-logs?from=&to=&entity=&employeeId=&action=&page=1&pageSize=50 → AuditLogPage (최근순)
+  // GET /api/audit-logs?from=&to=&entity=&entityId=&employeeId=&action=&page=1&pageSize=50 → AuditLogPage (최근순)
+  // entityId: 문서 하나의 기록 (휴가원 상세 창). entity 와 함께 줌. 휴가원은 그 번호의 마지막 영구 삭제 뒤 기록만
   app.get("/audit-logs", async (req): Promise<AuditLogPage> => {
     const from = dateQuery(req.query, "from");
     const to = dateQuery(req.query, "to");
     const entity = queryStr(req.query, "entity");
+    const entityId = queryInt(req.query, "entityId");
     const action = queryStr(req.query, "action");
     const employeeId = queryInt(req.query, "employeeId");
     if (entity !== undefined && !Object.hasOwn(ENTITIES, entity)) throw badRequest("대상 종류 값이 올바르지 않습니다.");
+    if (entityId !== undefined && entity === undefined) throw badRequest("entityId는 entity와 함께 주세요.");
     if (action !== undefined && !Object.hasOwn(ACTIONS, action)) throw badRequest("작업 종류 값이 올바르지 않습니다.");
     const page = Math.max(1, queryInt(req.query, "page") ?? 1);
     const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, queryInt(req.query, "pageSize") ?? DEFAULT_PAGE_SIZE));
@@ -66,6 +69,15 @@ export function registerAuditLogRoutes(app: FastifyInstance, ctx: AppContext): v
     if (entity) {
       where.push("entity = :entity");
       params.entity = entity;
+    }
+    if (entityId !== undefined) {
+      where.push("entity_id = :entityId");
+      params.entityId = entityId;
+      // 휴가원: 영구 삭제한 번호를 새 휴가원이 다시 받을 수 있음 (id 가 AUTOINCREMENT 아님) → 마지막 영구 삭제 뒤 기록만
+      if (entity === "leave_request") {
+        where.push(`id > COALESCE((SELECT MAX(id) FROM audit_logs
+          WHERE entity = 'leave_request' AND entity_id = :entityId AND action = 'delete'), 0)`);
+      }
     }
     if (action) {
       where.push("action = :action");
