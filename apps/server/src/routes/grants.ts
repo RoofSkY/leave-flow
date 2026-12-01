@@ -17,7 +17,7 @@ import { execute, queryAll, queryOne, transaction } from "../db/index.ts";
 import { badRequest, conflict, notFound } from "../lib/errors.ts";
 import { clientIp, dateQuery, parseId, parseInput } from "../lib/http.ts";
 import { writeAudit } from "../services/audit.ts";
-import { getEmployee, getLeaveType, grantFromRow } from "../services/queries.ts";
+import { GRANT_COLUMNS, getEmployee, getLeaveType, grantFromRow } from "../services/queries.ts";
 
 /** 영구 삭제된 직원의 부여는 휴가현황용으로 숨겨 보관 → 관리 화면에 안 나옴 */
 const HIDDEN_EMPLOYEES = "employee_id NOT IN (SELECT id FROM employees WHERE deleted = 1)";
@@ -25,7 +25,7 @@ const HIDDEN_EMPLOYEES = "employee_id NOT IN (SELECT id FROM employees WHERE del
 const OVERTIME_LOCK_MESSAGE = "시간외근무 신청서로 적립된 부여는 시간외근무 화면에서 수정하세요.";
 
 function getGrant(ctx: AppContext, id: number): Grant | null {
-  const r = queryOne(ctx.db, `SELECT * FROM leave_grants WHERE id = ? AND ${HIDDEN_EMPLOYEES}`, [id]);
+  const r = queryOne(ctx.db, `SELECT ${GRANT_COLUMNS} FROM leave_grants g WHERE id = ? AND ${HIDDEN_EMPLOYEES}`, [id]);
   return r ? grantFromRow(r) : null;
 }
 
@@ -86,7 +86,7 @@ export function registerGrantRoutes(app: FastifyInstance, ctx: AppContext): void
     }
     return queryAll(
       db,
-      `SELECT * FROM leave_grants WHERE ${where.join(" AND ")} ORDER BY grant_date DESC, id DESC`,
+      `SELECT ${GRANT_COLUMNS} FROM leave_grants g WHERE ${where.join(" AND ")} ORDER BY grant_date DESC, id DESC`,
       params,
     ).map(grantFromRow);
   });

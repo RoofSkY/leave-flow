@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   balanceScopeText,
@@ -23,7 +23,13 @@ import {
   useEmployeeChips,
   useYearFilter,
 } from "../components/form/ChipFilter.tsx";
-import { NO_FILTER, filterMatches, type EmployeeFilterValue } from "../components/form/EmployeeFilter.tsx";
+import {
+  NO_FILTER,
+  filterFromParams,
+  filterMatches,
+  withFilterParams,
+  type EmployeeFilterValue,
+} from "../components/form/EmployeeFilter.tsx";
 import { Checkbox, ColorDot, EmptyState, ErrorText, PageHeader, Spinner, TextInput } from "../components/ui/index.tsx";
 import { api, qs } from "../lib/api.ts";
 import { currentYear, expiryNote } from "../lib/format.ts";
@@ -109,14 +115,31 @@ function UsedCell({ rows, dayMinutes }: { rows: BalanceRow[]; dayMinutes: number
 
 /** 직원별 휴가 종류 잔여를 한눈에 (모든 직원이 볼 수 있는 화면) */
 export function BalancesPage() {
-  const [year, setYear] = useState(currentYear);
-  const [filter, setFilter] = useState(NO_FILTER);
+  // 연도·필터·이름 검색·비활성 포함은 주소에 둠 → 직원별 기록에서 [뒤로] 하면 그대로 돌아옴
+  const [params, setParams] = useSearchParams();
+  const setParam = (key: string, value: string | null) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value === null) next.delete(key);
+        else next.set(key, value);
+        return next;
+      },
+      { replace: true },
+    );
+  const yearParam = Number(params.get("year"));
+  const year = Number.isInteger(yearParam) && yearParam >= 2000 && yearParam <= 2100 ? yearParam : currentYear();
+  const setYear = (y: number) => setParam("year", y === currentYear() ? null : String(y));
+  const filter = filterFromParams(params);
+  const setFilter = (f: EmployeeFilterValue) => setParams((prev) => withFilterParams(prev, f), { replace: true });
   const [filterOpen, setFilterOpen] = useState(false);
   const employeeChips = useEmployeeChips(filter, setFilter);
   const yearFilter = useYearFilter(year, setYear);
   const picked = [...employeeChips.picked, ...yearFilter.picked];
-  const [search, setSearch] = useState("");
-  const [showInactive, setShowInactive] = useState(false);
+  const search = params.get("q") ?? "";
+  const setSearch = (value: string) => setParam("q", value || null);
+  const showInactive = params.get("inactive") === "1";
+  const setShowInactive = (on: boolean) => setParam("inactive", on ? "1" : null);
   const usage = useQuery({
     queryKey: qk.usage(year),
     queryFn: () => api.get<UsageReport>(`/api/usage${qs({ year })}`),
@@ -181,10 +204,17 @@ export function BalancesPage() {
       </FilterPanel>
       <PickedChips
         items={picked}
-        onResetAll={() => {
-          setFilter(NO_FILTER);
-          yearFilter.reset();
-        }}
+        onResetAll={() =>
+          // 주소를 한 번에 바꿈 (setParams 를 잇달아 부르면 앞의 변경이 덮임)
+          setParams(
+            (prev) => {
+              const next = withFilterParams(prev, NO_FILTER);
+              next.delete("year");
+              return next;
+            },
+            { replace: true },
+          )
+        }
       />
 
       {usage.isPending ? (
@@ -227,7 +257,13 @@ export function BalancesPage() {
                       <div className="bal-employee">
                         <ColorDot color={employee.color} />
                         <span>
-                          <span className="bal-name">{employee.name}</span>
+                          <Link
+                            className="bal-name bal-name-link"
+                            to={`/balances/${employee.id}${year === currentYear() ? "" : `?year=${year}`}`}
+                            title="부여·사용 기록 보기"
+                          >
+                            {employee.name}
+                          </Link>
                           <span className="bal-dept">
                             {employee.department || "소속 없음"}
                             {employee.active ? "" : " · 비활성"}

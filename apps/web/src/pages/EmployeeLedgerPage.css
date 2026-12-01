@@ -1,0 +1,111 @@
+/* 직원별 휴가 기록 */
+.ledger-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-bottom: 16px;
+}
+.ledger-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+/* 종류 고르기 (잔여 요약 카드 모양) */
+.ledger-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ledger-card:hover {
+  background: var(--bg-hover);
+}
+.ledger-card.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.ledger-card-name {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ledger-card-value {
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ledger-card.is-negative .ledger-card-value {
+  color: var(--danger);
+}
+.ledger-card-sub {
+  font-size: 12px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.ledger-card-expiry {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ledger-card-expiry.is-soon {
+  color: var(--warning);
+  font-weight: 600;
+}
+.ledger-hint {
+  margin-bottom: 12px;
+}
+.ledger-range {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.ledger-table td {
+  vertical-align: top;
+}
+.ledger-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+.ledger-what {
+  font-weight: 600;
+}
+.ledger-note {
+  overflow-wrap: anywhere;
+}
+.ledger-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  cursor: pointer;
+}
+.ledger-link:hover {
+  text-decoration: underline;
+}
+/* 잔여에 넣지 않는 줄 (기존 잔여에 포함, 미차감) */
+.ledger-table tr.is-excluded td {
+  color: var(--text-faint);
+}
+.ledger-table tr.ledger-carry td {
+  background: var(--bg-subtle);
+}
+.ledger-neg {
+  color: var(--danger);
+}

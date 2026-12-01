@@ -72,6 +72,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 다른 화면에서 이 신청서로 왔을 때 잠깐 강조한 뒤 천천히 원래 색으로 */
+.ot-table tr.is-focused td {
+  animation: ot-focus 2.5s ease-out;
+}
+@keyframes ot-focus {
+  0%,
+  40% {
+    background-color: var(--accent-soft);
+  }
+}
 .ot-table tr.cancelled td {
   color: var(--text-faint);
 }

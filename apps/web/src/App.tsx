@@ -20,6 +20,7 @@ const OpeningBalancesPage = lazyPage(() => import("./pages/admin/OpeningBalances
 const SettingsPage = lazyPage(() => import("./pages/admin/SettingsPage.tsx"), "SettingsPage");
 const SystemPage = lazyPage(() => import("./pages/admin/SystemPage.tsx"), "SystemPage");
 const UsagePage = lazyPage(() => import("./pages/admin/UsagePage.tsx"), "UsagePage");
+const EmployeeLedgerPage = lazyPage(() => import("./pages/EmployeeLedgerPage.tsx"), "EmployeeLedgerPage");
 const OvertimePage = lazyPage(() => import("./pages/overtime/OvertimePage.tsx"), "OvertimePage");
 const LeavePrintPage = lazyPage(() => import("./pages/print/LeavePrintPage.tsx"), "LeavePrintPage");
 const OvertimePrintPage = lazyPage(() => import("./pages/print/OvertimePrintPage.tsx"), "OvertimePrintPage");
@@ -45,6 +46,7 @@ export function App() {
         <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/leave-requests" element={<LeaveListPage />} />
         <Route path="/balances" element={<BalancesPage />} />
+        <Route path="/balances/:employeeId" element={<Lazy page={EmployeeLedgerPage} />} />
         <Route path="/overtime" element={<Lazy page={OvertimePage} />} />
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<Navigate to="/admin/employees" replace />} />

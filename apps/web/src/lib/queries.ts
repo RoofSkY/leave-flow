@@ -19,6 +19,8 @@ export const qk = {
   categories: () => ["categories"] as const,
   balances: (employeeId: number, year: number) => ["balances", employeeId, year] as const,
   balancesAt: (employeeId: number, date: string) => ["balances", employeeId, "at", date] as const,
+  /** 직원별 휴가 기록 (balances 로 함께 무효화) */
+  ledger: (employeeId: number, year: number) => ["balances", "ledger", employeeId, year] as const,
   /** 공휴일 전체 (무효화용 앞부분 키) */
   holidaysAll: () => ["holidays"] as const,
   holidays: (from: string, to: string, includeInactive = false) =>

@@ -1,6 +1,6 @@
 import { formatHoursMinutes, type OvertimeKind, type OvertimeRequest } from "@leave-flow/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
   FilterButton,
@@ -70,6 +70,24 @@ export function OvertimePage() {
   const navigate = useNavigate();
   const [editing, setEditing] = useState<{ kind: OvertimeKind; request: OvertimeRequest | null } | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
+
+  // 다른 화면(부여 내역·직원별 기록)에서 ?focus=신청서번호 로 오면 그 줄로 스크롤해 잠깐 강조. focus 는 한 번 쓰고 주소에서 지움
+  const focusId = Number(params.get("focus")) || null;
+  const [flashId, setFlashId] = useState<number | null>(null);
+  useEffect(() => {
+    // 캐시에 남은 옛 목록이 아니라 새로 불러온 목록에서 찾음
+    if (focusId === null || !list.data || list.isFetching) return;
+    setParam("focus", null);
+    if (!list.data.some((r) => r.id === focusId)) return;
+    setFlashId(focusId);
+    document.getElementById(`ot-row-${focusId}`)?.scrollIntoView({ block: "center" });
+  }, [focusId, list.data, list.isFetching]);
+  // 강조는 한 번만 (overtime.css ot-focus 길이와 같게). 남겨 두면 표를 다시 그릴 때마다 또 강조됨
+  useEffect(() => {
+    if (flashId === null) return;
+    const timer = setTimeout(() => setFlashId(null), 2500);
+    return () => clearTimeout(timer);
+  }, [flashId]);
 
   /** 확인 창에 보여 줄 적립 내용: "보상휴가 1인당 2시간 30분" / "요원휴가 박요원 1일, 최요원 2일" */
   const accrualText = (r: OvertimeRequest) => {
@@ -232,7 +250,14 @@ export function OvertimePage() {
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.id} className={r.status === "cancelled" ? "cancelled" : undefined}>
+                <tr
+                  key={r.id}
+                  id={`ot-row-${r.id}`}
+                  className={
+                    [r.status === "cancelled" && "cancelled", flashId === r.id && "is-focused"].filter(Boolean).join(" ") ||
+                    undefined
+                  }
+                >
                   {r.kind === "general" ? (
                     <>
                       <td className="ot-when-cell">

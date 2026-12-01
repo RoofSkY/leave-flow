@@ -149,7 +149,11 @@ export function getLeaveType(db: Db, id: number): LeaveType | null {
   return r ? leaveTypeFromRow(r, leaveTypeEmployeeIds(db, id).get(id)) : null;
 }
 
+/** 부여 내역 조회 열: leave_grants 를 g 로 두고 적립한 시간외근무 신청서의 종류를 함께 (grantFromRow) */
+export const GRANT_COLUMNS = "g.*, (SELECT o.kind FROM overtime_requests o WHERE o.id = g.overtime_request_id) AS overtime_kind";
+
 export function grantFromRow(r: Row): Grant {
+  const kind = r.overtime_kind;
   return {
     id: toNum(r.id),
     employeeId: toNum(r.employee_id),
@@ -158,6 +162,8 @@ export function grantFromRow(r: Row): Grant {
     minutes: toNum(r.minutes),
     note: String(r.note),
     source: r.source === "overtime" ? "overtime" : "manual",
+    overtimeRequestId: r.overtime_request_id == null ? null : toNum(r.overtime_request_id),
+    overtimeKind: kind === "general" || kind === "soldier" || kind === "award" ? kind : null,
     createdAt: String(r.created_at),
     updatedAt: String(r.updated_at),
   };

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Employee } from "@leave-flow/shared";
 import { EmployeeFormModal } from "../../components/masters/EmployeeFormModal.tsx";
@@ -25,7 +26,10 @@ export function EmployeesPage() {
   const toast = useToast();
   const confirm = useConfirm();
   const employees = useEmployees(true);
-  const [showInactive, setShowInactive] = useState(false);
+  // 비활성 포함은 주소에 둠 (?inactive=1) → 직원별 기록에서 [뒤로] 하면 그대로 돌아옴
+  const [params, setParams] = useSearchParams();
+  const showInactive = params.get("inactive") === "1";
+  const setShowInactive = (on: boolean) => setParams(on ? { inactive: "1" } : {}, { replace: true });
   const [editing, setEditing] = useState<Employee | "new" | null>(null);
   const [deleting, setDeleting] = useState<Employee | null>(null);
 
@@ -110,10 +114,10 @@ export function EmployeesPage() {
               {rows.map((e) => (
                 <tr key={e.id} className={e.active ? undefined : "inactive"}>
                   <td>
-                    <span className="cell-name">
+                    <Link className="cell-name cell-link" to={`/balances/${e.id}`} title="부여·사용 기록 보기">
                       <ColorDot color={e.color} />
                       {e.name}
-                    </span>
+                    </Link>
                   </td>
                   <td>{e.department || <span className="faint">-</span>}</td>
                   <td className="nowrap">{formatWorkDays(e.workDays)}</td>

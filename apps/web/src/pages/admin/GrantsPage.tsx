@@ -14,6 +14,7 @@ import {
 import { NO_FILTER, useEmployeeFilterMatch } from "../../components/form/EmployeeFilter.tsx";
 import { BalanceSummary } from "../../components/masters/BalanceSummary.tsx";
 import { GrantFormModal } from "../../components/masters/GrantFormModal.tsx";
+import { overtimeHref } from "../../components/overtime/labels.ts";
 import {
   Badge,
   Button,
@@ -192,7 +193,15 @@ export function GrantsPage() {
                     <td>{g.source === "overtime" ? <Badge tone="accent">시간외근무</Badge> : <Badge>직접 입력</Badge>}</td>
                     <td>
                       {g.source === "overtime" ? (
-                        <Link to="/overtime" className="row-hint" title="시간외근무 신청서에서 수정·취소합니다.">
+                        <Link
+                          to={
+                            g.overtimeKind && g.overtimeRequestId
+                              ? overtimeHref(g.overtimeKind, g.grantDate, g.overtimeRequestId)
+                              : "/overtime"
+                          }
+                          className="row-hint"
+                          title="시간외근무 신청서에서 수정·취소합니다."
+                        >
                           시간외근무 화면에서 수정
                         </Link>
                       ) : (

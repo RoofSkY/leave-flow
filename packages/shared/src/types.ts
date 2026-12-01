@@ -88,6 +88,9 @@ export interface Grant {
   minutes: number;
   note: string;
   source: GrantSource;
+  /** 시간외근무 적립이면 그 신청서와 종류 (신청서로 가는 링크). 직접 입력은 null */
+  overtimeRequestId: number | null;
+  overtimeKind: OvertimeKind | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -165,6 +168,61 @@ export interface BalanceRow {
   nextExpiry: { date: string; minutes: number } | null;
   /** 휴가원 출력용: 출력하는 휴가원의 몫 (양식의 금회사용). 그 휴가원을 지정해 계산할 때만 있음 */
   currentMinutes?: number;
+}
+
+/** 직원별 휴가 기록 한 줄: 부여 / 기존 잔여량 입력 / 휴가원 항목의 사용 */
+export interface LedgerEntry {
+  kind: "grant" | "opening" | "leave";
+  leaveTypeId: number;
+  /** 부여일 / 기존 잔여 기준일자 / 그 범위 안에서 휴가를 쓴 첫날 (기존 잔여 기준일자에 걸친 휴가는 기준일자 뒤 첫날) */
+  date: string;
+  /** 잔여에 더하는 양(분): 부여량, 기존 잔여의 총 부여량 */
+  grantedMinutes: number;
+  /** 잔여에서 빼는 양(분): 그 종류의 계산 범위 안에서 쓴 휴가, 기존 잔여의 기존 사용량 */
+  usedMinutes: number;
+  /**
+   * 잔여에 넣지 않는 줄: covered = 기존 잔여량 기준일자까지의 기록이라 그 입력에 이미 들어 있음
+   * (정한 날짜 소멸에서 한 기간의 기존 잔여가 둘이면 앞 것도), no_deduct = 미차감 휴가원. 넣는 줄은 null
+   */
+  excluded: "covered" | "no_deduct" | null;
+  /** 이 줄까지의 잔여 누계. 누계를 내지 않는 종류(부여 후 기간 소멸·차감 안 함)와 excluded 줄은 null */
+  balanceAfter: number | null;
+  /** 휴가원 번호와 그 항목의 기간 (휴가 줄만) */
+  requestId: number | null;
+  startAt: string | null;
+  endAt: string | null;
+  /** 휴가 사유 / 부여 비고 */
+  note: string;
+  /** 부여 출처와 적립한 시간외근무 신청서 (부여 줄만) */
+  source: "manual" | "overtime" | null;
+  overtimeRequestId: number | null;
+  overtimeKind: OvertimeKind | null;
+  /** 부여 후 기간 소멸: 이 부여(기존 잔여)를 쓸 수 있는 마지막 날 */
+  expiresOn: string | null;
+}
+
+/** 직원별 휴가 기록의 종류마다 범위와 누계 시작값 */
+export interface LedgerType {
+  leaveTypeId: number;
+  /**
+   * 기록 범위: 정한 날짜 소멸은 그 해에 시작하는 기간, 부여 후 기간 소멸은 그 해에 쓸 수 있었던 부여의 첫날부터
+   * 잔여 계산이 보는 마지막 날(그 해 말이나 기준일에 살아 있는 부여의 소멸일)까지, 나머지는 그 해 1/1~12/31
+   */
+  from: string;
+  to: string;
+  /** 누계 시작값: 누적·소진 = 지난해까지의 잔여, 연도별·정한 날짜 소멸 = 0. 누계를 내지 않는 종류는 null */
+  carryMinutes: number | null;
+}
+
+/** 직원 한 명의 그 해 휴가 기록 (GET /api/balances/ledger) */
+export interface EmployeeLedger {
+  employee: Employee;
+  year: number;
+  /** 그 해 잔여 (잔여 현황과 같음). 기록의 누계 끝값 = 잔여 */
+  balances: BalanceRow[];
+  types: LedgerType[];
+  /** 날짜순 (같은 날은 부여 → 휴가 → 기존 잔여) */
+  entries: LedgerEntry[];
 }
 
 export interface LeaveRequestItem {

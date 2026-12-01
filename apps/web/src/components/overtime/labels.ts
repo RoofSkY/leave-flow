@@ -2,9 +2,24 @@
 import {
   formatDotDate,
   type OvertimeCategory,
+  type OvertimeKind,
   type OvertimeRequest,
   type OvertimeTarget,
 } from "@leave-flow/shared";
+
+/**
+ * 시간외근무 목록에서 그 신청서를 보는 주소: 탭과 조회 기간(그 해 전체)을 맞추고 그 줄을 잠깐 강조.
+ * date = 신청서의 기준일 (일반 = 근무일, 요원·시상 = 지급일자 = 적립 부여일)
+ */
+export function overtimeHref(kind: OvertimeKind, date: string, id: number): string {
+  const y = date.slice(0, 4);
+  const params = new URLSearchParams();
+  if (kind !== "general") params.set("tab", kind);
+  params.set("from", `${y}-01-01`);
+  params.set("to", `${y}-12-31`);
+  params.set("focus", String(id));
+  return `/overtime?${params}`;
+}
 
 export const CATEGORY_LABEL: Record<OvertimeCategory, string> = {
   official_event: "공식행사",
