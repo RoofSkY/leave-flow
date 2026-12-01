@@ -171,8 +171,10 @@
   padding: 0 4px;
   border-radius: 11px;
   color: color-mix(in srgb, var(--text) 60%, var(--text-muted));
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
+  /* 맑은 고딕은 보통·굵게 두 단계뿐이라 font-weight 대신 얇은 테두리로 아주 약간 굵게 */
+  -webkit-text-stroke: 0.3px currentColor;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
