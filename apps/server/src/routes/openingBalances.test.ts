@@ -63,6 +63,13 @@ describe("기존 잔여량 API", () => {
     await put({ year: 2025, baseDate: "2025-12-31" });
     const list = (await app.inject({ method: "GET", url: "/api/opening-balances?year=2025" })).json();
     expect(list).toHaveLength(1);
+    // 기준일자 기간
+    const dates = async (q: string) =>
+      (await app.inject({ method: "GET", url: `/api/opening-balances${q}` })).json().map((o: { baseDate: string }) => o.baseDate);
+    expect(await dates("?from=2026-01-01&to=2026-12-31")).toEqual(["2026-10-20"]);
+    expect(await dates("?from=2025-12-31&to=2026-10-20")).toEqual(["2026-10-20", "2025-12-31"]);
+    expect(await dates("?to=2026-10-19")).toEqual(["2025-12-31"]);
+    expect((await app.inject({ method: "GET", url: "/api/opening-balances?to=2026-02-30" })).statusCode).toBe(400);
   });
 
   it("잔여가 총 부여보다 크면 400, 기준일자가 그 해가 아니면 400, 10분 단위 아니면 400", async () => {

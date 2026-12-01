@@ -15,8 +15,14 @@ import {
   type UsageReport,
 } from "@leave-flow/shared";
 import { ReportActions, ReportPrintHeader } from "../components/admin-reports/ReportExport.tsx";
-import { YearSelect } from "../components/admin-reports/YearSelect.tsx";
-import { FilterButton, FilterPanel, FilterSection, PickedChips, useEmployeeChips } from "../components/form/ChipFilter.tsx";
+import {
+  FilterButton,
+  FilterPanel,
+  FilterSection,
+  PickedChips,
+  useEmployeeChips,
+  useYearFilter,
+} from "../components/form/ChipFilter.tsx";
 import { NO_FILTER, filterMatches, type EmployeeFilterValue } from "../components/form/EmployeeFilter.tsx";
 import { Checkbox, ColorDot, EmptyState, ErrorText, PageHeader, Spinner, TextInput } from "../components/ui/index.tsx";
 import { api, qs } from "../lib/api.ts";
@@ -98,6 +104,8 @@ export function BalancesPage() {
   const [filter, setFilter] = useState(NO_FILTER);
   const [filterOpen, setFilterOpen] = useState(false);
   const employeeChips = useEmployeeChips(filter, setFilter);
+  const yearFilter = useYearFilter(year, setYear);
+  const picked = [...employeeChips.picked, ...yearFilter.picked];
   const [search, setSearch] = useState("");
   const [showInactive, setShowInactive] = useState(false);
   const usage = useQuery({
@@ -143,9 +151,8 @@ export function BalancesPage() {
       />
       <ReportPrintHeader title={reportTitle} subtitle={reportSubtitle} />
       <div className="bal-toolbar no-print">
-        <YearSelect value={year} onChange={setYear} />
         <FilterButton
-          count={employeeChips.picked.length}
+          count={picked.length}
           open={filterOpen}
           onToggle={() => setFilterOpen((v) => !v)}
         />
@@ -161,8 +168,15 @@ export function BalancesPage() {
       </div>
       <FilterPanel open={filterOpen}>
         <FilterSection>{employeeChips.rows}</FilterSection>
+        <FilterSection>{yearFilter.row}</FilterSection>
       </FilterPanel>
-      <PickedChips items={employeeChips.picked} onResetAll={() => setFilter(NO_FILTER)} />
+      <PickedChips
+        items={picked}
+        onResetAll={() => {
+          setFilter(NO_FILTER);
+          yearFilter.reset();
+        }}
+      />
 
       {usage.isPending ? (
         <Spinner />

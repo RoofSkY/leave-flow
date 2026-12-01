@@ -96,7 +96,7 @@ describe("부여 내역 API", () => {
     expect((await post({ days: 0, hours: 0, minutes: 0 })).statusCode).toBe(400);
   });
 
-  it("목록 연도 필터와 부여일 내림차순", async () => {
+  it("목록 기간 필터와 부여일 내림차순", async () => {
     const { app, db, emp, annual, comp } = await setup();
     const other = insertEmployee(db, { name: "김철수" });
     insertGrant(db, { employeeId: emp, leaveTypeId: annual, grantDate: "2025-01-01", minutes: 480 });
@@ -106,8 +106,10 @@ describe("부여 내역 API", () => {
     const dates = async (q: string) =>
       (await app.inject({ method: "GET", url: `/api/grants${q}` })).json().map((g: { grantDate: string }) => g.grantDate);
     expect(await dates("")).toEqual(["2026-05-01", "2026-02-01", "2026-01-01", "2025-01-01"]);
-    expect(await dates("?year=2026")).toEqual(["2026-05-01", "2026-02-01", "2026-01-01"]);
-    expect(await dates("?year=2025")).toEqual(["2025-01-01"]);
+    expect(await dates("?from=2026-01-01&to=2026-12-31")).toEqual(["2026-05-01", "2026-02-01", "2026-01-01"]);
+    expect(await dates("?from=2026-02-01&to=2026-05-01")).toEqual(["2026-05-01", "2026-02-01"]);
+    expect(await dates("?to=2025-12-31")).toEqual(["2025-01-01"]);
+    expect((await app.inject({ method: "GET", url: "/api/grants?from=2026-13-01" })).statusCode).toBe(400);
   });
 
   it("직원·종류가 없으면 400, 비활성 종류에 새로 부여하면 409, 입력 오류 400", async () => {

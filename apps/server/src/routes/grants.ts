@@ -15,7 +15,7 @@ import type { FastifyInstance } from "fastify";
 import type { AppContext } from "../context.ts";
 import { execute, queryAll, queryOne, transaction } from "../db/index.ts";
 import { badRequest, conflict, notFound } from "../lib/errors.ts";
-import { clientIp, parseId, parseInput, queryInt } from "../lib/http.ts";
+import { clientIp, dateQuery, parseId, parseInput } from "../lib/http.ts";
 import { writeAudit } from "../services/audit.ts";
 import { getEmployee, getLeaveType, grantFromRow } from "../services/queries.ts";
 
@@ -70,14 +70,24 @@ const grantMinutes = (input: { days: number; hours: number; minutes: number }, e
 export function registerGrantRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db } = ctx;
 
-  // GET /api/grants?year= (화면에서 직원·종류로 거름)
+  // GET /api/grants?from=&to= (부여일 기간, 화면에서 직원·종류로 거름)
   app.get("/grants", async (req) => {
-    const year = queryInt(req.query, "year");
+    const from = dateQuery(req.query, "from");
+    const to = dateQuery(req.query, "to");
+    const where = [HIDDEN_EMPLOYEES];
+    const params: string[] = [];
+    if (from !== undefined) {
+      where.push("grant_date >= ?");
+      params.push(from);
+    }
+    if (to !== undefined) {
+      where.push("grant_date <= ?");
+      params.push(to);
+    }
     return queryAll(
       db,
-      `SELECT * FROM leave_grants WHERE ${HIDDEN_EMPLOYEES} ${year !== undefined ? "AND substr(grant_date, 1, 4) = ?" : ""}
-       ORDER BY grant_date DESC, id DESC`,
-      year !== undefined ? [String(year)] : [],
+      `SELECT * FROM leave_grants WHERE ${where.join(" AND ")} ORDER BY grant_date DESC, id DESC`,
+      params,
     ).map(grantFromRow);
   });
 

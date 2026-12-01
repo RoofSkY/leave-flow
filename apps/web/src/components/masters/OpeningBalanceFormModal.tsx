@@ -21,7 +21,8 @@ import { invalidateLeaveData, qk } from "../../lib/queries.ts";
 import { DateInput, EmployeeSelect, LeaveTypeSelect } from "../form/index.tsx";
 import { Button, Callout, Field, Modal, useConfirm, useToast } from "../ui/index.tsx";
 import { apiFieldErrors, checkInput, type FieldErrors } from "./formErrors.ts";
-import { DayHourInput, YearSelect, dayHourToMinutes, minutesToDayHour, type DayHourValue } from "./inputs.tsx";
+import { YearSelect } from "../admin-reports/YearSelect.tsx";
+import { DayHourInput, dayHourToMinutes, minutesToDayHour, type DayHourValue } from "./inputs.tsx";
 import { LeaveAmountInput } from "./LeaveAmountInput.tsx";
 import "./masters.css";
 
@@ -215,10 +216,9 @@ export function OpeningBalanceFormModal({
             <YearSelect
               value={form.year}
               disabled={!!opening}
-              onChange={(y) => {
-                if (y === null) return;
-                setForm((s) => ({ ...s, year: y, baseDate: s.baseDate.startsWith(`${y}-`) ? s.baseDate : baseDateFor(y) }));
-              }}
+              onChange={(y) =>
+                setForm((s) => ({ ...s, year: y, baseDate: s.baseDate.startsWith(`${y}-`) ? s.baseDate : baseDateFor(y) }))
+              }
             />
           </Field>
           <Field label="기준일자" required hint="이 날짜 기준의 잔여량입니다." error={errors.baseDate}>

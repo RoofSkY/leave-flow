@@ -12,8 +12,17 @@ import {
   type UsageReport,
 } from "@leave-flow/shared";
 import { ReportActions, ReportPrintHeader } from "../../components/admin-reports/ReportExport.tsx";
-import { YearSelect } from "../../components/admin-reports/YearSelect.tsx";
 import "../../components/admin-reports/admin-reports.css";
+import {
+  FilterButton,
+  FilterPanel,
+  FilterSection,
+  PickedChips,
+  useEmployeeChips,
+  useLeaveTypeChips,
+  useYearFilter,
+} from "../../components/form/ChipFilter.tsx";
+import { NO_FILTER, useEmployeeFilterMatch } from "../../components/form/EmployeeFilter.tsx";
 import { Badge, ColorDot, EmptyState, ErrorText, PageHeader, Spinner } from "../../components/ui/index.tsx";
 import { api, qs } from "../../lib/api.ts";
 import { currentYear } from "../../lib/format.ts";
@@ -43,6 +52,17 @@ export function UsagePage() {
     queryFn: () => api.get<UsageReport>(`/api/usage${qs({ year })}`),
   });
   const report = usage.data;
+  // 칩 필터: 소속·구분·직원은 행, 휴가 종류는 열을 화면에서 거름. 기간은 연도 단위 (기본은 올해)
+  const [filter, setFilter] = useState(NO_FILTER);
+  const [typeIds, setTypeIds] = useState<number[]>([]);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const matches = useEmployeeFilterMatch(filter);
+  const employeeChips = useEmployeeChips(filter, setFilter);
+  const typeChips = useLeaveTypeChips(report?.leaveTypes ?? [], typeIds, setTypeIds);
+  const yearFilter = useYearFilter(year, setYear);
+  const picked = [...employeeChips.picked, ...typeChips.picked, ...yearFilter.picked];
+  const leaveTypes = (report?.leaveTypes ?? []).filter((t) => typeIds.length === 0 || typeIds.includes(t.id));
+  const rows = (report?.rows ?? []).filter((r) => matches(r.employee.id));
   const reportTitle = `${year}년 사용 현황`;
   const reportSubtitle = `출력 ${formatDotDate(localToday())} · 1일 = 직원별 하루 근무시간`;
 
@@ -52,13 +72,26 @@ export function UsagePage() {
         title="사용 현황"
         description="직원별·휴가 종류별 부여·사용·잔여입니다. 연도별 종류는 그 해, 누적 종류는 그 해까지의 합계입니다."
         actions={
-          <ReportActions disabled={!(report && report.leaveTypes.length && report.rows.length)} />
+          <ReportActions disabled={!(leaveTypes.length && rows.length)} />
         }
       />
       <ReportPrintHeader title={reportTitle} subtitle={reportSubtitle} />
       <div className="report-toolbar no-print">
-        <YearSelect value={year} onChange={setYear} />
+        <FilterButton count={picked.length} open={filterOpen} onToggle={() => setFilterOpen((v) => !v)} />
       </div>
+      <FilterPanel open={filterOpen}>
+        <FilterSection>{employeeChips.rows}</FilterSection>
+        <FilterSection>{typeChips.row}</FilterSection>
+        <FilterSection>{yearFilter.row}</FilterSection>
+      </FilterPanel>
+      <PickedChips
+        items={picked}
+        onResetAll={() => {
+          setFilter(NO_FILTER);
+          setTypeIds([]);
+          yearFilter.reset();
+        }}
+      />
 
       {usage.isPending ? (
         <Spinner />
@@ -72,6 +105,8 @@ export function UsagePage() {
         <EmptyState title="직원이 없습니다.">
           <Link to="/admin/employees">직원 등록하기</Link>
         </EmptyState>
+      ) : rows.length === 0 || leaveTypes.length === 0 ? (
+        <EmptyState title="조건에 맞는 사용 현황이 없습니다." />
       ) : (
         <div className="table-wrap">
           <table className="table usage-table">
@@ -80,7 +115,7 @@ export function UsagePage() {
                 <th rowSpan={2} className="usage-sticky">
                   직원
                 </th>
-                {report.leaveTypes.map((t) => (
+                {leaveTypes.map((t) => (
                   <th key={t.id} colSpan={t.deducts ? 3 : 1} className="usage-group">
                     <div>{t.name}</div>
                     <div className="usage-type-meta">{typeMeta(t, report.year)}</div>
@@ -88,7 +123,7 @@ export function UsagePage() {
                 ))}
               </tr>
               <tr>
-                {report.leaveTypes.map((t) =>
+                {leaveTypes.map((t) =>
                   t.deducts ? (
                     [
                       <th key={`${t.id}-g`} className="num usage-group-start">
@@ -110,7 +145,7 @@ export function UsagePage() {
               </tr>
             </thead>
             <tbody>
-              {report.rows.map(({ employee, balances }) => {
+              {rows.map(({ employee, balances }) => {
                 const byType = new Map<number, BalanceRow>(balances.map((b) => [b.leaveTypeId, b]));
                 return (
                   <tr key={employee.id} className={employee.active ? undefined : "inactive"}>
@@ -122,7 +157,7 @@ export function UsagePage() {
                       </div>
                       {employee.department && <div className="usage-department">{employee.department}</div>}
                     </td>
-                    {report.leaveTypes.map((t) => {
+                    {leaveTypes.map((t) => {
                       const { granted, used, remaining } = amountsOf(byType.get(t.id));
                       if (!t.deducts) {
                         return (

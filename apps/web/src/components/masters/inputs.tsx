@@ -1,8 +1,7 @@
-// 기준정보 입력 요소: 묶음 필드, 요일 칩, 결재칸 칩, 색상 고르기, 정수 양 입력, 연도 선택
+// 기준정보 입력 요소: 묶음 필드, 요일 칩, 결재칸 칩, 색상 고르기, 정수 양 입력
 import { useId, type ReactNode } from "react";
 import { APPROVAL_ROLES, WEEKDAY_LABELS, daysHoursToMinutes, splitLeaveMinutes, type ApprovalRole } from "@leave-flow/shared";
-import { currentYear } from "../../lib/format.ts";
-import { Select, TextInput } from "../ui/index.tsx";
+import { TextInput } from "../ui/index.tsx";
 import { WEEKDAY_ORDER } from "./labels.ts";
 import "./masters.css";
 
@@ -250,37 +249,3 @@ export function DayHourInput({
   );
 }
 
-/** 연도 선택 (올해 기준 앞뒤 몇 해). allLabel 을 주면 "전체"(null) 선택지 추가 */
-export function YearSelect({
-  value,
-  onChange,
-  allLabel,
-  disabled,
-}: {
-  value: number | null;
-  onChange: (year: number | null) => void;
-  allLabel?: string;
-  disabled?: boolean;
-}) {
-  const now = currentYear();
-  const years = new Set<number>();
-  for (let y = now + 1; y >= now - 5; y--) years.add(y);
-  if (value !== null) years.add(value);
-  return (
-    <Select
-      value={value ?? ""}
-      disabled={disabled}
-      aria-label="연도"
-      onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
-    >
-      {allLabel && <option value="">{allLabel}</option>}
-      {[...years]
-        .sort((a, b) => b - a)
-        .map((y) => (
-          <option key={y} value={y}>
-            {y}년
-          </option>
-        ))}
-    </Select>
-  );
-}

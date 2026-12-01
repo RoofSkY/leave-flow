@@ -4,13 +4,14 @@ import type { SetURLSearchParams } from "react-router";
 import { currentYear } from "../../lib/format.ts";
 import { useCategories, useDepartments, useEmployees } from "../../lib/queries.ts";
 import { DateInput } from "./index.tsx";
+import { YearSelect } from "../admin-reports/YearSelect.tsx";
 import { Button, ColorDot, ErrorText, Spinner } from "../ui/index.tsx";
 import { CloseIcon, FilterIcon, ResetIcon } from "../ui/icons.tsx";
 import type { EmployeeFilterValue } from "./EmployeeFilter.tsx";
 import "./form.css";
 
 /**
- * 칩 필터 (휴가원 목록·잔여 현황·시간외근무·부여 내역): [필터] 버튼으로 칩 패널을 열고 닫고,
+ * 칩 필터 (휴가원 목록·잔여 현황·시간외근무·부여 내역·기존 잔여량·사용 현황): [필터] 버튼으로 칩 패널을 열고 닫고,
  * 고른 조건은 패널 아래 칩 줄에 늘 보임 (✕ 하나씩, ↻ 모두 해제)
  */
 
@@ -138,6 +139,19 @@ export function usePeriodParams(params: URLSearchParams, setParams: SetURLSearch
     : [];
 
   return { from, to, setPeriod, row, picked };
+}
+
+/** 연도 기간 줄(직접 입력)과, 올해가 아니면 고른 조건 칩 (사용 현황·잔여 현황) */
+export function useYearFilter(year: number, setYear: (year: number) => void) {
+  const reset = () => setYear(currentYear());
+  const row = (
+    <div className="lf-filter-row" role="group" aria-label="기간">
+      <span className="lf-filter-label">기간</span>
+      <YearSelect value={year} onChange={setYear} />
+    </div>
+  );
+  const picked: PickedChip[] = year !== currentYear() ? [{ key: "year", label: `${year}년`, remove: reset }] : [];
+  return { row, picked, reset };
 }
 
 /** 휴가 종류 칩 줄(중복 선택, 관리 이름)과 고른 조건 칩. 지난 기록도 거를 수 있게 비활성 종류도 넘겨받아 표시 */

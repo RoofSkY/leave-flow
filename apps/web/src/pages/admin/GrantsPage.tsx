@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { dayMinutesOf, formatLeaveMinutes, type Grant } from "@leave-flow/shared";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import {
   FilterButton,
   FilterPanel,
@@ -9,11 +9,11 @@ import {
   PickedChips,
   useEmployeeChips,
   useLeaveTypeChips,
+  usePeriodParams,
 } from "../../components/form/ChipFilter.tsx";
 import { NO_FILTER, useEmployeeFilterMatch } from "../../components/form/EmployeeFilter.tsx";
 import { BalanceSummary } from "../../components/masters/BalanceSummary.tsx";
 import { GrantFormModal } from "../../components/masters/GrantFormModal.tsx";
-import { YearSelect } from "../../components/masters/inputs.tsx";
 import {
   Badge,
   Button,
@@ -21,7 +21,6 @@ import {
   ColorDot,
   EmptyState,
   ErrorText,
-  Field,
   PageHeader,
   Spinner,
   useConfirm,
@@ -38,14 +37,15 @@ export function GrantsPage() {
   const confirm = useConfirm();
   const employees = useEmployees(true);
   const leaveTypes = useLeaveTypes(true);
-  const [year, setYear] = useState<number | null>(currentYear());
-  // 칩 필터: 소속·구분·직원 / 휴가 종류 (여러 개). 서버에서는 연도로만 받고 화면에서 거름
+  const [params, setParams] = useSearchParams();
+  // 부여일 기간 (기본은 올해 전체)은 서버에서, 칩 필터(소속·구분·직원 / 휴가 종류)는 화면에서 거름
+  const period = usePeriodParams(params, setParams);
   const [filter, setFilter] = useState(NO_FILTER);
   const [typeIds, setTypeIds] = useState<number[]>([]);
   const [filterOpen, setFilterOpen] = useState(false);
   const [editing, setEditing] = useState<Grant | "new" | null>(null);
 
-  const filters = { year };
+  const filters = { from: period.from, to: period.to };
   const grants = useQuery({
     queryKey: qk.grants(filters),
     queryFn: () => api.get<Grant[]>(`/api/grants${qs(filters)}`),
@@ -59,12 +59,14 @@ export function GrantsPage() {
   const matches = useEmployeeFilterMatch(filter);
   const employeeChips = useEmployeeChips(filter, setFilter);
   const typeChips = useLeaveTypeChips(allTypes, typeIds, setTypeIds);
-  const picked = [...employeeChips.picked, ...typeChips.picked];
+  const picked = [...employeeChips.picked, ...typeChips.picked, ...period.picked];
   // 직원을 한 명만 고르면 그 직원 잔여 요약·부여 추가 기본값, 종류도 하나만 고르면 기본값
   const employeeId = filter.employeeIds.length === 1 ? filter.employeeIds[0]! : null;
   const leaveTypeId = typeIds.length === 1 ? typeIds[0]! : null;
   const selectedEmployee = employeeId !== null ? employeeById.get(employeeId) : undefined;
-  const summaryYear = year ?? currentYear();
+  // 잔여 요약은 기간이 끝나는 해 기준, 기간이 여러 해에 걸치면 부여일에 연도도 표시
+  const summaryYear = Number(period.to.slice(0, 4));
+  const multiYear = period.from.slice(0, 4) !== period.to.slice(0, 4);
 
   const remove = useMutation({
     mutationFn: (g: Grant) => api.del<void>(`/api/grants/${g.id}`),
@@ -115,20 +117,19 @@ export function GrantsPage() {
       )}
 
       <div className="masters-toolbar">
-        <Field label="연도">
-          <YearSelect value={year} onChange={setYear} allLabel="전체 연도" />
-        </Field>
         <FilterButton count={picked.length} open={filterOpen} onToggle={() => setFilterOpen((v) => !v)} />
       </div>
       <FilterPanel open={filterOpen}>
         <FilterSection>{employeeChips.rows}</FilterSection>
         <FilterSection>{typeChips.row}</FilterSection>
+        <FilterSection>{period.row}</FilterSection>
       </FilterPanel>
       <PickedChips
         items={picked}
         onResetAll={() => {
           setFilter(NO_FILTER);
           setTypeIds([]);
+          period.setPeriod(`${currentYear()}-01-01`, `${currentYear()}-12-31`);
         }}
       />
 
@@ -174,7 +175,7 @@ export function GrantsPage() {
                 const type = typeById.get(g.leaveTypeId);
                 return (
                   <tr key={g.id}>
-                    <td className="nowrap">{formatDateKo(g.grantDate, year === null)}</td>
+                    <td className="nowrap">{formatDateKo(g.grantDate, multiYear)}</td>
                     <td>
                       <span className="cell-name">
                         {emp && <ColorDot color={emp.color} />}

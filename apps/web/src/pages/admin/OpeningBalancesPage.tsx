@@ -1,8 +1,17 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { dayMinutesOf, formatLeaveMinutes, type OpeningBalance } from "@leave-flow/shared";
-import { Link } from "react-router";
-import { YearSelect } from "../../components/masters/inputs.tsx";
+import { Link, useSearchParams } from "react-router";
+import {
+  FilterButton,
+  FilterPanel,
+  FilterSection,
+  PickedChips,
+  useEmployeeChips,
+  useLeaveTypeChips,
+  usePeriodParams,
+} from "../../components/form/ChipFilter.tsx";
+import { NO_FILTER, useEmployeeFilterMatch } from "../../components/form/EmployeeFilter.tsx";
 import { OpeningBalanceFormModal } from "../../components/masters/OpeningBalanceFormModal.tsx";
 import {
   Button,
@@ -10,14 +19,13 @@ import {
   ColorDot,
   EmptyState,
   ErrorText,
-  Field,
   PageHeader,
   Spinner,
   useConfirm,
   useToast,
 } from "../../components/ui/index.tsx";
 import { api, errorMessage, qs } from "../../lib/api.ts";
-import { currentYear, formatDateKo } from "../../lib/format.ts";
+import { formatDateKo } from "../../lib/format.ts";
 import { invalidateLeaveData, qk, useEmployees, useLeaveTypes } from "../../lib/queries.ts";
 import "./masters.css";
 
@@ -27,12 +35,21 @@ export function OpeningBalancesPage() {
   const confirm = useConfirm();
   const employees = useEmployees(true);
   const leaveTypes = useLeaveTypes(true);
-  const [year, setYear] = useState(currentYear());
+  const [params, setParams] = useSearchParams();
+  // 기준일자 기간 (기본은 올해 전체)은 서버에서, 칩 필터(소속·구분·직원 / 휴가 종류)는 화면에서 거름
+  const period = usePeriodParams(params, setParams);
+  const [filter, setFilter] = useState(NO_FILTER);
+  const [typeIds, setTypeIds] = useState<number[]>([]);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filters = { from: period.from, to: period.to };
+  // 새로 입력할 때 기본 연도는 기간이 끝나는 해, 기간이 여러 해에 걸치면 기준일자에 연도도 표시
+  const year = Number(period.to.slice(0, 4));
+  const multiYear = period.from.slice(0, 4) !== period.to.slice(0, 4);
   const [editing, setEditing] = useState<OpeningBalance | "new" | null>(null);
 
   const openings = useQuery({
-    queryKey: qk.openingBalances({ year }),
-    queryFn: () => api.get<OpeningBalance[]>(`/api/opening-balances${qs({ year })}`),
+    queryKey: qk.openingBalances(filters),
+    queryFn: () => api.get<OpeningBalance[]>(`/api/opening-balances${qs(filters)}`),
   });
 
   const allEmployees = employees.data ?? [];
@@ -40,6 +57,10 @@ export function OpeningBalancesPage() {
   const employeeById = new Map(allEmployees.map((e) => [e.id, e]));
   const typeById = new Map(allTypes.map((t) => [t.id, t]));
   const canAdd = allEmployees.some((e) => e.active) && allTypes.some((t) => t.active);
+  const matches = useEmployeeFilterMatch(filter);
+  const employeeChips = useEmployeeChips(filter, setFilter);
+  const typeChips = useLeaveTypeChips(allTypes, typeIds, setTypeIds);
+  const picked = [...employeeChips.picked, ...typeChips.picked, ...period.picked];
 
   const remove = useMutation({
     mutationFn: (o: OpeningBalance) => api.del<void>(`/api/opening-balances/${o.id}`),
@@ -64,7 +85,8 @@ export function OpeningBalancesPage() {
 
   const loading = openings.isPending || employees.isPending || leaveTypes.isPending;
   const error = openings.error ?? employees.error ?? leaveTypes.error;
-  const rows = openings.data ?? [];
+  const all = openings.data ?? [];
+  const rows = all.filter((o) => matches(o.employeeId) && (typeIds.length === 0 || typeIds.includes(o.leaveTypeId)));
 
   return (
     <div>
@@ -101,17 +123,30 @@ export function OpeningBalancesPage() {
       )}
 
       <div className="masters-toolbar">
-        <Field label="연도">
-          <YearSelect value={year} onChange={(y) => y !== null && setYear(y)} />
-        </Field>
+        <FilterButton count={picked.length} open={filterOpen} onToggle={() => setFilterOpen((v) => !v)} />
       </div>
+      <FilterPanel open={filterOpen}>
+        <FilterSection>{employeeChips.rows}</FilterSection>
+        <FilterSection>{typeChips.row}</FilterSection>
+        <FilterSection>{period.row}</FilterSection>
+      </FilterPanel>
+      <PickedChips
+        items={picked}
+        onResetAll={() => {
+          setFilter(NO_FILTER);
+          setTypeIds([]);
+          period.picked[0]?.remove();
+        }}
+      />
 
       {loading ? (
         <Spinner />
       ) : error ? (
         <ErrorText error={error} />
+      ) : all.length > 0 && rows.length === 0 ? (
+        <EmptyState title="조건에 맞는 기존 잔여량이 없습니다." />
       ) : rows.length === 0 ? (
-        <EmptyState title={`${year}년에 입력한 기존 잔여량이 없습니다.`} />
+        <EmptyState title="이 기간에 입력한 기존 잔여량이 없습니다." />
       ) : (
         <div className="table-wrap">
           <table className="table">
@@ -140,7 +175,7 @@ export function OpeningBalancesPage() {
                       </span>
                     </td>
                     <td className="nowrap">{type?.name ?? "-"}</td>
-                    <td className="nowrap">{formatDateKo(o.baseDate)}</td>
+                    <td className="nowrap">{formatDateKo(o.baseDate, multiYear)}</td>
                     <td className="num nowrap">{f(o.totalGrantedMinutes)}</td>
                     <td className="num nowrap">{f(o.remainingMinutes)}</td>
                     <td className="num nowrap">

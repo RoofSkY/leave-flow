@@ -149,6 +149,11 @@ export function OvertimePage() {
       />
 
       <div className="ot-toolbar">
+        <FilterButton
+          count={picked.length}
+          open={filterOpen}
+          onToggle={() => setFilterOpen((v) => !v)}
+        />
         <div className="ot-tabs" role="tablist" aria-label="신청서 종류">
           {KINDS.map((k) => (
             <button
@@ -164,11 +169,6 @@ export function OvertimePage() {
           ))}
         </div>
         <div className="ot-filters">
-          <FilterButton
-            count={picked.length}
-            open={filterOpen}
-            onToggle={() => setFilterOpen((v) => !v)}
-          />
           <Checkbox
             label="취소된 것 포함"
             checked={includeCancelled}

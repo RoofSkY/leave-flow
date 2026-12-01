@@ -9,7 +9,7 @@ import type { FastifyInstance } from "fastify";
 import type { AppContext } from "../context.ts";
 import { execute, queryAll, queryOne, transaction } from "../db/index.ts";
 import { badRequest, notFound } from "../lib/errors.ts";
-import { clientIp, parseId, parseInput, queryInt } from "../lib/http.ts";
+import { clientIp, dateQuery, parseId, parseInput, queryInt } from "../lib/http.ts";
 import { writeAudit } from "../services/audit.ts";
 import { getEmployee, getLeaveType, openingFromRow } from "../services/queries.ts";
 
@@ -32,11 +32,22 @@ function describe(o: OpeningBalance, dayMinutes: number): string {
 export function registerOpeningBalanceRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db } = ctx;
 
+  // GET /api/opening-balances?year=&employeeId=&from=&to= (from·to = 기준일자 기간)
   app.get("/opening-balances", async (req) => {
     const where: string[] = ["e.deleted = 0"];
-    const params: number[] = [];
+    const params: (number | string)[] = [];
     const year = queryInt(req.query, "year");
     const employeeId = queryInt(req.query, "employeeId");
+    const from = dateQuery(req.query, "from");
+    const to = dateQuery(req.query, "to");
+    if (from !== undefined) {
+      where.push("o.base_date >= ?");
+      params.push(from);
+    }
+    if (to !== undefined) {
+      where.push("o.base_date <= ?");
+      params.push(to);
+    }
     if (year !== undefined) {
       where.push("o.year = ?");
       params.push(year);
