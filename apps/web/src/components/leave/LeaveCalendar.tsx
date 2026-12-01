@@ -19,6 +19,7 @@ import {
   formatTime,
   mergeLeavePeriods,
   parseTime,
+  quickRangeTimes,
   weekdayOf,
   type CalendarEvent,
   type HolidayKind,
@@ -90,6 +91,23 @@ const dayLabel = (d: Date): ReactNode =>
   ) : (
     d.getDate()
   );
+/**
+ * 월 보기 일정 앞에 붙일 시각: 하루 중 일부만 쓰는 휴가면 "오전"·"오후"(반차) 또는 "10~11시"·"13:30~18시"·"9~13:30".
+ * 칸이 좁아 이름이 가려지지 않게 짧게 (정시는 분을 빼고, 끝이 정시면 "시"). 종일·여러 날 휴가는 null.
+ * 반차 판단은 휴가원에 저장된 근무 일정 기준
+ */
+function partOfDayTag(ev: CalendarEvent): string | null {
+  const date = ev.startAt.slice(0, 10);
+  if (ev.endAt.slice(0, 10) !== date) return null;
+  const start = ev.startAt.slice(11, 16);
+  const end = ev.endAt.slice(11, 16);
+  if (start <= ev.workStart && end >= ev.workEnd) return null;
+  const same = (r: { start: string; end: string }) => r.start === start && r.end === end;
+  if (same(quickRangeTimes(ev, "am"))) return "오전";
+  if (same(quickRangeTimes(ev, "pm"))) return "오후";
+  const short = (t: string) => (t.endsWith(":00") ? String(Number(t.slice(0, 2))) : `${Number(t.slice(0, 2))}:${t.slice(3)}`);
+  return `${short(start)}~${short(end)}${end.endsWith(":00") ? "시" : ""}`;
+}
 /** 축소판에서 고른 칸: 이만큼 강조한 뒤 천천히 사라짐 (사라지는 길이는 calendar.css lf-unpick 과 같게) */
 const PICK_HOLD_MS = 1000;
 const PICK_FADE_MS = 1000;
@@ -498,6 +516,7 @@ export function LeaveCalendar({
     const ev = arg.event.extendedProps.ev as CalendarEvent;
     const style = { "--ev-color": ev.color, "--ev-bg": tint(ev.color, 0.16) } as CSSProperties;
     const cancelled = ev.status === "cancelled";
+    const tag = arg.view.type === MONTH_VIEW ? partOfDayTag(ev) : null;
     return (
       <div
         className={["lf-ev", cancelled && "is-cancelled"].filter(Boolean).join(" ")}
@@ -510,6 +529,7 @@ export function LeaveCalendar({
           </span>
         )}
         <span className="lf-ev-title">
+          {tag && <span className="lf-ev-tag">{tag}</span>}
           {ev.employeeName} · {ev.leaveTypeName}
         </span>
       </div>

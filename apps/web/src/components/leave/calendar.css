@@ -261,6 +261,14 @@
   color: var(--text-muted);
   white-space: nowrap;
 }
+/* 월 보기: 하루 중 일부만 쓰는 휴가의 시각 ("오후", "10~11시") */
+.lf-ev-tag {
+  margin-right: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
 .lf-cal-body .fc-event:hover .lf-ev {
   filter: brightness(0.96);
 }
