@@ -26,7 +26,7 @@ import {
 import { NO_FILTER, filterMatches, type EmployeeFilterValue } from "../components/form/EmployeeFilter.tsx";
 import { Checkbox, ColorDot, EmptyState, ErrorText, PageHeader, Spinner, TextInput } from "../components/ui/index.tsx";
 import { api, qs } from "../lib/api.ts";
-import { currentYear } from "../lib/format.ts";
+import { currentYear, expiryNote } from "../lib/format.ts";
 import { qk } from "../lib/queries.ts";
 import "./BalancesPage.css";
 
@@ -43,7 +43,14 @@ function filterText(filter: EmployeeFilterValue, rows: UsageReport["rows"]): str
     .join(" · ");
 }
 
-/** 잔여 칸: 잔여를 크게, 부여·사용을 작게 (1일 = 그 직원의 하루 근무시간) */
+/** 소멸 예정 한 줄 (60일 안이면 강조) */
+function ExpiryLine({ row, dayMinutes }: { row: BalanceRow; dayMinutes: number }) {
+  const note = expiryNote(row, dayMinutes);
+  if (!note) return null;
+  return <div className={["bal-expiry num", note.soon && "is-soon"].filter(Boolean).join(" ")}>{note.text}</div>;
+}
+
+/** 잔여 칸: 잔여를 크게, 부여·사용을 작게, 소멸 예정 (1일 = 그 직원의 하루 근무시간) */
 function RemainingCell({
   rows,
   dayMinutes,
@@ -69,6 +76,7 @@ function RemainingCell({
           부여 {f(row.grantedMinutes)} · 사용 {f(row.usedMinutes)}
         </div>
         {scopeOf && <div className="bal-sub">{scopeOf(row)}</div>}
+        <ExpiryLine row={row} dayMinutes={dayMinutes} />
       </td>
     );
   }
@@ -82,6 +90,7 @@ function RemainingCell({
           <div className="bal-sub num">
             부여 {f(row.grantedMinutes)} · 사용 {f(row.usedMinutes)}
           </div>
+          <ExpiryLine row={row} dayMinutes={dayMinutes} />
         </div>
       ))}
     </td>

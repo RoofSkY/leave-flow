@@ -68,6 +68,16 @@
   font-size: 11px;
   color: var(--text-faint);
 }
+/* 소멸 예정 (60일 안이면 강조) */
+.bal-expiry {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.bal-expiry.is-soon {
+  color: var(--warning);
+  font-weight: 600;
+}
 .bal-used {
   color: var(--text-muted);
 }

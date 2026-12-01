@@ -158,6 +158,11 @@ export interface BalanceRow {
   remainingMinutes: number | null;
   /** 그 직원이 이 종류를 처음 부여받은 날 (부여 내역 기준, 연도와 관계없음). 없으면 null */
   firstGrantDate: string | null;
+  /**
+   * 다음 소멸: 부여 후 기간 소멸 = 가장 먼저 소멸하는 부여분의 마지막 사용일과 그때 사라질 양 (이미 신청해 둔 휴가는 뺀 양),
+   * 연도별·정한 날짜 소멸 = 기간 끝날과 잔여. 누적·소진·차감 안 함, 사라질 양이 없거나 오늘보다 앞이면 null
+   */
+  nextExpiry: { date: string; minutes: number } | null;
   /** 휴가원 출력용: 출력하는 휴가원의 몫 (양식의 금회사용). 그 휴가원을 지정해 계산할 때만 있음 */
   currentMinutes?: number;
 }

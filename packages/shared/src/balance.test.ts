@@ -458,3 +458,57 @@ describe("부여 후 기간이 지나면 소멸", () => {
     expect(computeBalances(2026, [comp6], [], [{ leaveTypeId: 5, year: 2026, baseDate: "2026-03-01", totalGrantedMinutes: 600, usedMinutes: 120 }], [], { date: "2026-09-01" })[0]).toMatchObject({ grantedMinutes: 0, remainingMinutes: 0 });
   });
 });
+
+describe("다음 소멸 (nextExpiry)", () => {
+  const comp6: BalanceTypeInfo = { id: 5, name: "대체휴가", deducts: true, balanceMode: "grant_period", sortOrder: 1, validMonths: 6 };
+  const grant = (leaveTypeId: number, grantDate: string, minutes: number) => ({ leaveTypeId, grantDate, minutes });
+  const use = (leaveTypeId: number, date: string, minutes: number) => ({
+    leaveTypeId,
+    minutesByYear: { [date.slice(0, 4)]: minutes },
+    byDate: [{ date, minutes }],
+  });
+
+  it("부여 후 기간: 남은 양이 있는 부여분 중 가장 먼저 소멸하는 것 (신청해 둔 뒤 날짜 휴가도 뺌)", () => {
+    const grants = [grant(5, "2026-01-10", 300), grant(5, "2026-05-01", 120)]; // 07-09, 10-31 까지
+    const today = "2026-06-15";
+    const r = computeBalances(2026, [comp6], grants, [], [use(5, "2026-06-01", 60), use(5, "2026-07-01", 60)], { today })[0]!;
+    expect(r.nextExpiry).toEqual({ date: "2026-07-09", minutes: 180 });
+    // 먼저 소멸할 부여분을 다 쓰면 다음 부여분
+    const allUsed = computeBalances(2026, [comp6], grants, [], [use(5, "2026-06-01", 300)], { today })[0]!;
+    expect(allUsed.nextExpiry).toEqual({ date: "2026-10-31", minutes: 120 });
+    // 소멸일이 같은 부여분은 합침
+    const same = computeBalances(2026, [comp6], [grant(5, "2026-03-02", 60), grant(5, "2026-03-02", 30)], [], [], { today })[0]!;
+    expect(same.nextExpiry).toEqual({ date: "2026-09-01", minutes: 90 });
+    // 남은 양이 없으면 null
+    expect(computeBalances(2026, [comp6], [grant(5, "2026-03-02", 60)], [], [use(5, "2026-04-01", 60)], { today })[0]!.nextExpiry).toBeNull();
+  });
+
+  it("연도별·정한 날짜 소멸: 기간 끝날과 잔여. 잔여가 없거나 지난 기간이면 null", () => {
+    const annual: BalanceTypeInfo = { id: 1, name: "연차", deducts: true, balanceMode: "yearly", sortOrder: 1 };
+    const fixed: BalanceTypeInfo = { id: 6, name: "연가", deducts: true, balanceMode: "expire_date", sortOrder: 2, expireMonth: 2, expireDay: 28 };
+    const today = "2026-12-01";
+    const rows = computeBalances(2026, [annual, fixed], [grant(1, "2026-01-01", 7200), grant(6, "2026-03-01", 4800)], [], [use(1, "2026-12-24", 480)], { today });
+    expect(rows[0]!.nextExpiry).toEqual({ date: "2026-12-31", minutes: 6720 });
+    expect(rows[1]!.nextExpiry).toEqual({ date: "2027-02-28", minutes: 4800 });
+    // 다 쓴 종류
+    expect(computeBalances(2026, [annual], [grant(1, "2026-01-01", 480)], [], [use(1, "2026-05-01", 480)], { today })[0]!.nextExpiry).toBeNull();
+    // 지난해는 이미 소멸
+    expect(computeBalances(2025, [annual], [grant(1, "2025-01-01", 480)], [], [], { today })[0]!.nextExpiry).toBeNull();
+  });
+
+  it("정한 날짜 소멸: 올해 기간이 아직 시작 전(1/1~소멸일)이면 지금 쓰는 기간의 끝과 잔여", () => {
+    const fixed: BalanceTypeInfo = { id: 6, name: "연가", deducts: true, balanceMode: "expire_date", sortOrder: 1, expireMonth: 2, expireDay: 28 };
+    const row = computeBalances(2027, [fixed], [grant(6, "2026-03-01", 4800)], [], [use(6, "2027-01-20", 480)], { today: "2027-01-15" })[0]!;
+    // 칸(2027년 기간 = 2027.3.1~)은 아직 부여 전이지만, 지금 쓰는 2026년 기간의 남은 양이 2.28에 사라짐
+    expect(row).toMatchObject({ periodStart: "2027-03-01", remainingMinutes: 0 });
+    expect(row.nextExpiry).toEqual({ date: "2027-02-28", minutes: 4320 });
+  });
+
+  it("누적·소진·차감 안 함은 소멸 없음", () => {
+    const cumulative: BalanceTypeInfo = { id: 2, name: "대체휴가", deducts: true, balanceMode: "cumulative", sortOrder: 1 };
+    const usedUp: BalanceTypeInfo = { id: 4, name: "시상휴가", deducts: true, balanceMode: "used_up", sortOrder: 2 };
+    const official: BalanceTypeInfo = { id: 3, name: "공가", deducts: false, balanceMode: "yearly", sortOrder: 3 };
+    const rows = computeBalances(2026, [cumulative, usedUp, official], [grant(2, "2026-01-01", 600), grant(4, "2026-01-01", 480)], [], [], { today: "2026-12-01" });
+    expect(rows.map((r) => r.nextExpiry)).toEqual([null, null, null]);
+  });
+});

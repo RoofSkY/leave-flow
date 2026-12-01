@@ -147,6 +147,23 @@ interface TypeTotals {
   year: number;
   periodStart: string | null;
   periodEnd: string | null;
+  /** 부여 후 기간 소멸의 가장 먼저 소멸하는 부여분, 정한 날짜 소멸의 지금 쓰는 기간 (있으면 BalanceRow.nextExpiry 로 그대로) */
+  nextExpiry?: BalanceRow["nextExpiry"];
+}
+
+/** BalanceRow.nextExpiry: 연도별·정한 날짜 소멸은 기간 끝의 잔여, 부여 후 기간 소멸은 계산한 부여분. 오늘보다 앞이면 null */
+function nextExpiryOf(
+  mode: BalanceMode,
+  totals: TypeTotals,
+  remaining: number | null,
+  today: string,
+): BalanceRow["nextExpiry"] {
+  let next: BalanceRow["nextExpiry"] = null;
+  if (mode === "grant_period" || totals.nextExpiry !== undefined) next = totals.nextExpiry ?? null;
+  else if ((mode === "yearly" || mode === "expire_date") && totals.periodEnd && remaining !== null && remaining > 0) {
+    next = { date: totals.periodEnd, minutes: remaining };
+  }
+  return next && next.date >= today ? next : null;
 }
 
 /**
@@ -184,12 +201,19 @@ export function computeBalances(
       let totals: TypeTotals;
       if (t.balanceMode === "expire_date" && t.expireMonth && t.expireDay) {
         totals = expireDateTotals(t.expireMonth, t.expireDay, options.date, year, grantsUpToDate, typeOpenings, typeUsages);
+        // 기간 이름 = 시작하는 해라 날짜 없이 올해를 보면 1/1~소멸일에는 아직 시작하지 않은 기간을 봄 → 소멸 예정은 지금 쓰는 기간의 것
+        if (!options.date && year === yearOf(today) && totals.periodStart !== null && totals.periodStart > today) {
+          const now = expireDateTotals(t.expireMonth, t.expireDay, today, year, grantsUpToDate, typeOpenings, typeUsages);
+          const left = now.granted - now.used;
+          totals.nextExpiry = left > 0 && now.periodEnd ? { date: now.periodEnd, minutes: left } : null;
+        }
       } else if (t.balanceMode === "grant_period" && t.validMonths) {
         const asOf = options.date ?? grantPeriodAsOf(year, today);
         totals = grantPeriodTotals(t.validMonths, asOf, typeGrants, typeOpenings, typeUsages, options.date !== undefined);
       } else {
         totals = calendarTotals(isCumulativeMode(t.balanceMode), calendarYear, grantsUpToDate, typeOpenings, typeUsages);
       }
+      const remaining = t.deducts ? totals.granted - totals.used : null;
       return {
         leaveTypeId: t.id,
         name: t.name,
@@ -202,8 +226,9 @@ export function computeBalances(
         periodEnd: totals.periodEnd,
         grantedMinutes: totals.granted,
         usedMinutes: totals.used,
-        remainingMinutes: t.deducts ? totals.granted - totals.used : null,
+        remainingMinutes: remaining,
         firstGrantDate: typeGrants.reduce<string | null>((min, g) => (min === null || g.grantDate < min ? g.grantDate : min), null),
+        nextExpiry: t.deducts ? nextExpiryOf(t.balanceMode, totals, remaining, today) : null,
         ...(hasCurrent ? { currentMinutes: totals.current } : {}),
       };
     });
@@ -416,7 +441,15 @@ function grantPeriodTotals(
   }
   const used = alive.reduce((s, l) => s + l.consumed, 0) + (debtAsOf ?? debt) + laterUsed;
   const current = alive.reduce((s, l) => s + l.currentTaken, 0) + currentDebtAsOf + currentCovered + laterCurrent;
-  return { granted, used, current, year: yearOf(asOf), periodStart: null, periodEnd: null };
+  // 다음 소멸: 남은 양이 있는 부여분 중 가장 먼저 소멸하는 것 (소멸일이 같으면 합침). 기준일 뒤에 신청해 둔 휴가도 뺀 양
+  let nextExpiry: BalanceRow["nextExpiry"] = null;
+  for (const l of alive) {
+    const left = l.amount - l.consumed;
+    if (left <= 0) continue;
+    if (nextExpiry === null || l.expiry < nextExpiry.date) nextExpiry = { date: l.expiry, minutes: left };
+    else if (l.expiry === nextExpiry.date) nextExpiry.minutes += left;
+  }
+  return { granted, used, current, year: yearOf(asOf), periodStart: null, periodEnd: null, nextExpiry };
 }
 
 type BalanceRule = Pick<LeaveType, "balanceMode" | "expireMonth" | "expireDay">;
