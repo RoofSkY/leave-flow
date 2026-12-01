@@ -627,7 +627,7 @@ describe("휴가원 미리보기", () => {
     const preview = res.json<LeavePreview>();
     const before = (id: number) => preview.balancesBefore.find((b) => b.leaveTypeId === id);
     expect(before(fiscal)).toMatchObject({ periodStart: "2026-10-01", periodEnd: "2027-09-30", grantedMinutes: 0 });
-    expect(before(comp)).toMatchObject({ asOf: "2026-10-20", grantedMinutes: 0 });
+    expect(before(comp)).toMatchObject({ grantedMinutes: 0 });
     const messages = preview.warnings.filter((w) => w.code === "over_balance").map((w) => w.message);
     expect(messages).toEqual([
       "특별 잔여가 부족합니다. (2026.10.01.~2027.09.30. 신청 후 잔여 -1일)",
@@ -651,7 +651,6 @@ describe("휴가원 미리보기", () => {
     // 잔여 API (오늘 2026-10-19): 보상은 오늘 쓸 수 있는 양 0
     const bal = await s.app.inject({ method: "GET", url: `/api/balances?employeeId=${s.emp}&year=2026` });
     expect(bal.json().find((b: { leaveTypeId: number }) => b.leaveTypeId === comp)).toMatchObject({
-      asOf: "2026-10-19",
       grantedMinutes: 0,
       remainingMinutes: 0,
     });
@@ -1328,24 +1327,18 @@ describe("적용 대상 직원을 정한 휴가 종류", () => {
 
   it("부여·기존 잔여 입력도 대상 직원에게만 (일괄 부여는 한 명이라도 아니면 전부 취소)", async () => {
     const s = await restricted();
-    const grant = { leaveTypeId: s.special, grantDate: "2026-10-01", days: 1, hours: 0, note: "" };
-    const one = await s.app.inject({ method: "POST", url: "/api/grants", payload: { ...grant, employeeId: s.emp } });
+    const grant = (employeeIds: number[]) =>
+      s.app.inject({
+        method: "POST",
+        url: "/api/grants/bulk",
+        payload: { employeeIds, items: [{ leaveTypeId: s.special, days: 1, hours: 0 }], grantDate: "2026-10-01", note: "" },
+      });
+    const one = await grant([s.emp]);
     expect(one.statusCode).toBe(400);
     expect(one.json().error).toBe("특별휴가은(는) 홍길동에게 적용되지 않는 휴가 종류입니다.");
-    const bulk = await s.app.inject({
-      method: "POST",
-      url: "/api/grants/bulk",
-      payload: {
-        employeeIds: [s.other, s.emp],
-        items: [{ leaveTypeId: s.special, days: 1, hours: 0 }],
-        grantDate: grant.grantDate,
-        note: "",
-      },
-    });
-    expect(bulk.statusCode).toBe(400);
+    expect((await grant([s.other, s.emp])).statusCode).toBe(400);
     expect(queryAll(s.db, "SELECT * FROM leave_grants WHERE leave_type_id = ?", [s.special])).toEqual([]);
-    const ok = await s.app.inject({ method: "POST", url: "/api/grants", payload: { ...grant, employeeId: s.other } });
-    expect(ok.statusCode).toBe(201);
+    expect((await grant([s.other])).statusCode).toBe(201);
 
     const opening = await s.app.inject({
       method: "PUT",

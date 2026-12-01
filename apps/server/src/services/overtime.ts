@@ -1,5 +1,5 @@
 // 시간외근무 신청서: 저장·수정·취소·복구·출력과 휴가 적립(부여 내역 자동 생성).
-// 적립 규칙: 일반 = 처음 출력할 때(제출일 = 그날), 요원·시상 = 저장할 때(부여일 = 지급일자). 대상자마다 부여 1건.
+// 적립 규칙: 저장할 때 (부여일 = 일반은 근무일, 요원·시상은 지급일자). 대상자마다 부여 1건. 일반은 처음 출력할 때 제출일만 기록.
 // 적립 종류: 신청서에서 대상자마다 고른 종류 (저장할 때 대상자마다 기록).
 import {
   LEAVE_STEP_MINUTES,
@@ -64,7 +64,7 @@ export function findOvertime(db: Db, id: number): OvertimeRequest {
 
 export function listOvertime(
   db: Db,
-  q: { kind?: OvertimeKind; status: DocStatus | "all"; year?: number; from?: string; to?: string },
+  q: { kind?: OvertimeKind; status: DocStatus | "all"; from?: string; to?: string },
 ): OvertimeRequest[] {
   const where: string[] = [];
   const params: (string | number)[] = [];
@@ -76,14 +76,7 @@ export function listOvertime(
     where.push("status = ?");
     params.push(q.status);
   }
-  if (q.year !== undefined) {
-    // 일반 = 근무 시작 연도, 요원·시상 = 지급 연도
-    where.push(
-      "((kind = 'general' AND substr(work_start_at, 1, 4) = ?) OR (kind <> 'general' AND substr(paid_on, 1, 4) = ?))",
-    );
-    params.push(String(q.year), String(q.year));
-  }
-  // 기간 [from, to]: 기준 날짜는 연도와 같음 (일반 = 근무 시작일, 요원·시상 = 지급일)
+  // 기간 [from, to]: 기준 날짜 = 일반은 근무 시작일, 요원·시상은 지급일
   const baseDate = "(CASE WHEN kind = 'general' THEN substr(work_start_at, 1, 10) ELSE paid_on END)";
   if (q.from !== undefined) {
     where.push(`${baseDate} >= ?`);

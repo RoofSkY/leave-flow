@@ -91,9 +91,8 @@ if ($DisableUpdates) {
 if ($PSBoundParameters.ContainsKey("AutoUpdate")) { Set-Value "autoUpdate" ($AutoUpdate -eq "on") }
 if ($PSBoundParameters.ContainsKey("BackupTime")) {
   if ($BackupTime -notmatch '^([01]\d|2[0-3]):[0-5]\d$') { Fail "백업 시각은 HH:MM 형식으로 입력하세요. (예: 12:30)" }
-  # 매일 이 시각 하나로 (설정 화면에서 여러 시각·다른 방식을 고를 수 있음). 예전 키 backupTime 은 지움
+  # 매일 이 시각 하나로 (설정 화면에서 여러 시각·다른 방식을 고를 수 있음)
   Set-Value "backupTimes" @($BackupTime)
-  $config.PSObject.Properties.Remove("backupTime")
 }
 if ($PSBoundParameters.ContainsKey("BackupKeepDays")) {
   if ($BackupKeepDays -lt 0) { Fail "보관 일수는 0 이상이어야 합니다. (0 = 지우지 않음)" }

@@ -109,8 +109,6 @@ export function registerSystemRoutes(
       backupOnStart: schedule.onStart,
       backupIntervalHours: schedule.intervalHours,
       backupTimes: schedule.times,
-      // 예전 설정 키는 지움 (backupTimes 가 대신함)
-      backupTime: undefined,
       backupKeepDays: schedule.keepDays,
     });
     ctx.config.backupSchedule = schedule;

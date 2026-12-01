@@ -39,30 +39,43 @@ async function setup() {
   return { ...t, emp, annual, comp };
 }
 
+/** 한 직원 × 한 종류 부여 (일괄 부여 API) */
+function postGrant(
+  app: Awaited<ReturnType<typeof createTestApp>>["app"],
+  g: { employeeId: number; leaveTypeId: number; grantDate: string; note: string } & Record<string, unknown>,
+) {
+  const { employeeId, leaveTypeId, grantDate, note, ...amount } = g;
+  return app.inject({
+    method: "POST",
+    url: "/api/grants/bulk",
+    payload: { employeeIds: [employeeId], items: [{ leaveTypeId, ...amount }], grantDate, note },
+  });
+}
+
 describe("부여 내역 API", () => {
   it("추가: 일 × 그 직원의 하루 근무시간 + 시간 × 60 분으로 저장, 201, 이력, 잔여에 반영", async () => {
     const { app, db, emp, annual, comp } = await setup();
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/grants",
-      payload: { employeeId: emp, leaveTypeId: annual, grantDate: "2026-01-01", days: 15, hours: 0, note: "2026년 연차" },
-    });
-    expect(res.statusCode).toBe(201);
-    expect(res.json()).toMatchObject({
+    const res = await postGrant(app, {
       employeeId: emp,
       leaveTypeId: annual,
       grantDate: "2026-01-01",
-      minutes: 15 * 480,
+      days: 15,
+      hours: 0,
       note: "2026년 연차",
-      source: "manual",
-      overtimeRequestId: null,
     });
-    const hour = await app.inject({
-      method: "POST",
-      url: "/api/grants",
-      payload: { employeeId: emp, leaveTypeId: comp, grantDate: "2026-03-01", days: 0, hours: 3, note: "" },
-    });
-    expect(hour.json().minutes).toBe(180);
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject([
+      {
+        employeeId: emp,
+        leaveTypeId: annual,
+        grantDate: "2026-01-01",
+        minutes: 15 * 480,
+        note: "2026년 연차",
+        source: "manual",
+      },
+    ]);
+    const hour = await postGrant(app, { employeeId: emp, leaveTypeId: comp, grantDate: "2026-03-01", days: 0, hours: 3, note: "" });
+    expect(hour.json()[0].minutes).toBe(180);
 
     const log = audits(db);
     expect(log).toHaveLength(2);
@@ -74,20 +87,16 @@ describe("부여 내역 API", () => {
   it("분은 10분 단위: 일·시간·분을 더해 저장, 분만 줘도 됨, 10분 단위가 아니면 400", async () => {
     const { app, emp, comp } = await setup();
     const post = (amount: object) =>
-      app.inject({
-        method: "POST",
-        url: "/api/grants",
-        payload: { employeeId: emp, leaveTypeId: comp, grantDate: "2026-03-01", note: "", ...amount },
-      });
-    expect((await post({ days: 1, hours: 2, minutes: 30 })).json().minutes).toBe(480 + 150);
-    expect((await post({ days: 0, hours: 0, minutes: 40 })).json().minutes).toBe(40);
+      postGrant(app, { employeeId: emp, leaveTypeId: comp, grantDate: "2026-03-01", note: "", ...amount });
+    expect((await post({ days: 1, hours: 2, minutes: 30 })).json()[0].minutes).toBe(480 + 150);
+    expect((await post({ days: 0, hours: 0, minutes: 40 })).json()[0].minutes).toBe(40);
     const bad = await post({ days: 0, hours: 1, minutes: 15 });
     expect(bad.statusCode).toBe(400);
     expect(JSON.stringify(bad.json())).toContain("10분 단위");
     expect((await post({ days: 0, hours: 0, minutes: 0 })).statusCode).toBe(400);
   });
 
-  it("목록 필터(직원·종류·연도)와 부여일 내림차순", async () => {
+  it("목록 연도 필터와 부여일 내림차순", async () => {
     const { app, db, emp, annual, comp } = await setup();
     const other = insertEmployee(db, { name: "김철수" });
     insertGrant(db, { employeeId: emp, leaveTypeId: annual, grantDate: "2025-01-01", minutes: 480 });
@@ -97,8 +106,7 @@ describe("부여 내역 API", () => {
     const dates = async (q: string) =>
       (await app.inject({ method: "GET", url: `/api/grants${q}` })).json().map((g: { grantDate: string }) => g.grantDate);
     expect(await dates("")).toEqual(["2026-05-01", "2026-02-01", "2026-01-01", "2025-01-01"]);
-    expect(await dates(`?employeeId=${emp}&year=2026`)).toEqual(["2026-05-01", "2026-01-01"]);
-    expect(await dates(`?leaveTypeId=${annual}&year=2026`)).toEqual(["2026-02-01", "2026-01-01"]);
+    expect(await dates("?year=2026")).toEqual(["2026-05-01", "2026-02-01", "2026-01-01"]);
     expect(await dates("?year=2025")).toEqual(["2025-01-01"]);
   });
 
@@ -106,11 +114,7 @@ describe("부여 내역 API", () => {
     const { app, db, emp, annual } = await setup();
     const inactive = insertLeaveType(db, { name: "옛휴가", active: false });
     const post = (payload: Record<string, unknown>) =>
-      app.inject({
-        method: "POST",
-        url: "/api/grants",
-        payload: { employeeId: emp, leaveTypeId: annual, grantDate: "2026-01-01", days: 0, hours: 1, note: "", ...payload },
-      });
+      postGrant(app, { employeeId: emp, leaveTypeId: annual, grantDate: "2026-01-01", days: 0, hours: 1, note: "", ...payload });
     expect((await post({ employeeId: 999 })).statusCode).toBe(400);
     expect((await post({ leaveTypeId: 999 })).statusCode).toBe(400);
     expect((await post({ leaveTypeId: inactive })).statusCode).toBe(409);
@@ -153,12 +157,8 @@ describe("부여 내역 API", () => {
   it("수정: 다른 직원으로 옮기면 400, 부여·잔여·이력은 그대로", async () => {
     const { app, db, emp, annual } = await setup();
     const other = insertEmployee(db, { name: "김철수" });
-    const created = await app.inject({
-      method: "POST",
-      url: "/api/grants",
-      payload: { employeeId: emp, leaveTypeId: annual, grantDate: "2026-01-01", days: 15, hours: 0, note: "" },
-    });
-    const id = created.json().id as number;
+    const created = await postGrant(app, { employeeId: emp, leaveTypeId: annual, grantDate: "2026-01-01", days: 15, hours: 0, note: "" });
+    const id = created.json()[0].id as number;
 
     const res = await app.inject({
       method: "PUT",
@@ -196,9 +196,8 @@ describe("부여 내역 API", () => {
   it("시간외근무로 적립된 부여는 수정·삭제 409", async () => {
     const { app, db, emp, comp } = await setup();
     const id = insertOvertimeGrant(db, emp, comp);
-    const list = (await app.inject({ method: "GET", url: `/api/grants?employeeId=${emp}` })).json();
-    expect(list[0]).toMatchObject({ source: "overtime", minutes: 150 });
-    expect(list[0].overtimeRequestId).toBeGreaterThan(0);
+    const list = (await app.inject({ method: "GET", url: "/api/grants" })).json();
+    expect(list).toMatchObject([{ id, employeeId: emp, source: "overtime", minutes: 150 }]);
 
     const message = "시간외근무 신청서로 적립된 부여는 시간외근무 화면에서 수정하세요.";
     const put = await app.inject({

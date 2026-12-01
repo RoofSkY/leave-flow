@@ -10,7 +10,7 @@
 //   그 밖  2초 → 60초까지 늘려 가며 재시작 (10분 이상 잘 돌았으면 다시 2초)
 //
 // 로그: logs/server-YYYYMMDD.log (30일 보관)
-// 새 버전이 정상 기동하면 그 버전의 launcher.mjs·state.mjs 로 이 파일들을 바꿔 둔다 (다음에 트레이로 다시 켤 때부터 적용).
+// 새 버전이 정상 기동하면 그 버전의 launcher.mjs·state.mjs·tray.ps1·leave-flow.ico 로 이 파일들을 바꿔 둔다 (다음에 트레이로 다시 켤 때부터 적용).
 import { spawn } from "node:child_process";
 import {
   appendFileSync,

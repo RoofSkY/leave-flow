@@ -779,13 +779,12 @@ describe("목록", () => {
     expect(await ids("?status=all")).toEqual([s2026, g2026, g2025, s2025, a2025]);
     expect(await ids("?status=cancelled")).toEqual([g2026]);
     expect(await ids("?kind=general&status=all")).toEqual([g2026, g2025]);
-    expect(await ids("?kind=general&status=all&year=2026")).toEqual([g2026]);
-    expect(await ids("?kind=general&year=2025")).toEqual([g2025]);
-    expect(await ids("?kind=soldier&year=2025")).toEqual([s2025]);
-    expect(await ids("?kind=award&year=2025")).toEqual([a2025]);
-    expect(await ids("?kind=award&year=2026")).toEqual([]);
-    expect(await ids("?year=2025")).toEqual([g2025, s2025, a2025]);
-    expect(await ids("?year=2026&status=all")).toEqual([s2026, g2026]);
+    const y2025 = "from=2025-01-01&to=2025-12-31";
+    expect(await ids(`?kind=general&${y2025}`)).toEqual([g2025]);
+    expect(await ids(`?kind=soldier&${y2025}`)).toEqual([s2025]);
+    expect(await ids(`?kind=award&${y2025}`)).toEqual([a2025]);
+    expect(await ids("?kind=award&from=2026-01-01&to=2026-12-31")).toEqual([]);
+    expect(await ids(`?${y2025}`)).toEqual([g2025, s2025, a2025]);
     // 기간: 일반 = 근무 시작일(g2026 10-10, g2025 12-31), 요원·시상 = 지급일(s2026 10-15, s2025 12-20, a2025 11-01)
     expect(await ids("?from=2025-12-01&to=2026-10-12&status=all")).toEqual([g2026, g2025, s2025]);
     expect(await ids("?from=2026-10-15")).toEqual([s2026]);
@@ -794,6 +793,5 @@ describe("목록", () => {
 
     expect((await get(t, "/api/overtime?kind=x")).status).toBe(400);
     expect((await get(t, "/api/overtime?status=x")).status).toBe(400);
-    expect((await get(t, "/api/overtime?year=abc")).status).toBe(400);
   });
 });

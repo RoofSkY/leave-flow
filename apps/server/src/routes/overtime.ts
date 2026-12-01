@@ -16,7 +16,7 @@ import {
 
 /** 시간외근무 신청서 (일반 / 사회복무요원 특별휴가 / 특별휴가(시상)). 적립 규칙은 services/overtime.ts */
 export function registerOvertimeRoutes(app: FastifyInstance, ctx: AppContext): void {
-  // GET /api/overtime?kind=general|soldier|award&status=active|cancelled|all&year=&from=&to=
+  // GET /api/overtime?kind=general|soldier|award&status=active|cancelled|all&from=&to=
   app.get("/overtime", async (req) => {
     const kind = queryStr(req.query, "kind");
     if (kind !== undefined && kind !== "general" && kind !== "soldier" && kind !== "award") {
@@ -29,7 +29,6 @@ export function registerOvertimeRoutes(app: FastifyInstance, ctx: AppContext): v
     return listOvertime(ctx.db, {
       kind: kind as OvertimeKind | undefined,
       status: status as DocStatus | "all",
-      year: queryInt(req.query, "year"),
       from: dateQuery(req.query, "from"),
       to: dateQuery(req.query, "to"),
     });
@@ -50,6 +49,6 @@ export function registerOvertimeRoutes(app: FastifyInstance, ctx: AppContext): v
     overtimePrintData(ctx, findOvertime(ctx.db, parseId(req.params))),
   );
 
-  // 출력 기록 (일반은 첫 출력 때 제출·적립)
+  // 출력 기록 (일반은 첫 출력 때 제출일 기록)
   app.post("/overtime/:id/print", async (req) => printOvertime(ctx, clientIp(req), parseId(req.params)));
 }

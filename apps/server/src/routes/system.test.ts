@@ -87,10 +87,10 @@ describe("NAS 백업 폴더 설정", () => {
 });
 
 describe("자동 백업 방식 설정", () => {
-  it("저장하면 config.json 에 쓰고 바로 적용, 예전 backupTime 은 지움, 변경 이력", async () => {
+  it("저장하면 config.json 에 쓰고 바로 적용, 변경 이력", async () => {
     const { app, ctx, db } = await createTestApp();
     const home = ctx.config.homeDir;
-    writeFileSync(path.join(home, "config.json"), JSON.stringify({ port: 8080, backupTime: "12:30", backupKeepDays: 30 }));
+    writeFileSync(path.join(home, "config.json"), JSON.stringify({ port: 8080, backupTimes: ["12:30"], backupKeepDays: 30 }));
     const payload = { onStart: true, intervalHours: 3, times: ["18:00", "09:00", "18:00"], keepDays: 7 };
     const res = await app.inject({ method: "PUT", url: "/api/system/backup-schedule", payload });
     expect(res.statusCode).toBe(200);
@@ -119,7 +119,7 @@ describe("자동 백업 방식 설정", () => {
     }
   });
 
-  it("config.json: 예전 backupTime 하나는 그 시각만, 아무것도 없으면 매일 12:30·30일", () => {
+  it("config.json: 아무것도 없으면 매일 12:30·30일, backupTimes [] 면 매일 백업 끔", () => {
     const home = testConfig().homeDir;
     expect(loadConfig({ LEAVE_FLOW_HOME: home }).backupSchedule).toEqual({
       onStart: false,
@@ -127,9 +127,7 @@ describe("자동 백업 방식 설정", () => {
       times: ["12:30"],
       keepDays: 30,
     });
-    writeFileSync(path.join(home, "config.json"), JSON.stringify({ backupTime: "08:15" }));
-    expect(loadConfig({ LEAVE_FLOW_HOME: home }).backupSchedule.times).toEqual(["08:15"]);
-    writeFileSync(path.join(home, "config.json"), JSON.stringify({ backupTime: "08:15", backupTimes: [] }));
+    writeFileSync(path.join(home, "config.json"), JSON.stringify({ backupTimes: [] }));
     expect(loadConfig({ LEAVE_FLOW_HOME: home }).backupSchedule.times).toEqual([]);
   });
 });
@@ -277,7 +275,7 @@ describe("휴가원 관리대장 엑셀", () => {
     });
     expect(opening.statusCode).toBeLessThan(300);
     insertGrant(db, { employeeId: hong, leaveTypeId: comp, grantDate: "2026-02-01", minutes: 180, note: "연초 이월" });
-    // 일반 시간외근무: 첫 출력 때 적립 (부여일 = 제출일 = 오늘)
+    // 일반 시간외근무: 저장할 때 적립 (부여일 = 근무일), 첫 출력 때 제출일 기록
     const overtime = await app.inject({
       method: "POST",
       url: "/api/overtime",
@@ -535,7 +533,6 @@ describe("업데이트 확인", () => {
     const res = await app.inject({ method: "POST", url: "/api/system/update/check" });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({
-      currentVersion: "0.0.0-test",
       latestVersion: "0.2.0",
       updateAvailable: true,
     });

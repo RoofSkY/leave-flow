@@ -29,7 +29,7 @@ powershell -ExecutionPolicy Bypass -File .\update-config.ps1 -Port 8090
 | `nasBackupDir`         | NAS 백업 폴더. JSON에서는 `\`를 두 번 씀 (`"\\\\NAS주소\\backup"`)    | `null`            |
 | `backupOnStart`        | 프로그램이 시작될 때마다 백업                                         | `false`           |
 | `backupIntervalHours`  | N시간마다 백업 (1~24), `null`이면 끔                                  | `null`            |
-| `backupTimes`          | 매일 백업 시각 목록 `["HH:MM", …]`, `[]`이면 끔 (예전 `backupTime` 하나도 읽음) | `["12:30"]` |
+| `backupTimes`          | 매일 백업 시각 목록 `["HH:MM", …]`, `[]`이면 끔 | `["12:30"]` |
 | `backupKeepDays`       | 백업 보관 일수 (로컬·NAS), `0`이면 지우지 않음                        | `30`              |
 | `updateRepo`           | 자동 업데이트할 공개 GitHub 저장소 `"owner/repo"`. 없으면 업데이트 끔 | 배포 파일 값      |
 | `autoUpdate`           | 새 버전 자동 설치. `false`면 확인만 하고 설치는 관리 화면에서         | `true`            |

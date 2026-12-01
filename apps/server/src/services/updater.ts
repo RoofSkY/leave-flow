@@ -35,7 +35,7 @@ interface ReleaseInfo {
 }
 
 /** 업데이트 종료 코드 (launcher 와 약속) */
-export const EXIT_UPDATE = 75;
+const EXIT_UPDATE = 75;
 
 const VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/;
 const API_TIMEOUT_MS = 15_000;
@@ -215,7 +215,6 @@ export async function checkForUpdate(ctx: AppContext): Promise<UpdateCheckResult
   });
 
   const result: UpdateCheckResult = {
-    currentVersion: ctx.version,
     latestVersion: latest,
     updateAvailable: false,
     message: "",

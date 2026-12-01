@@ -30,7 +30,7 @@ const PRINT_OPTIONS: [PrintFilter, string][] = [
   ["reprint", "재출력 필요"],
 ];
 
-export interface LeaveListFilterProps {
+interface LeaveListFilterProps {
   open: boolean;
   employee: EmployeeFilterValue;
   onEmployeeChange: (value: EmployeeFilterValue) => void;

@@ -5,7 +5,7 @@
 .DESCRIPTION
   1. 설치 폴더(data, backups, logs …) 만들기
   2. 전용 Node 24 설치 (InstallDir\node — PC의 다른 Node·Python과 무관)
-  3. 배포 파일을 versions\<버전>\ 에 복사, launcher.mjs·state.mjs 복사, state.json 기록
+  3. 배포 파일을 versions\<버전>\ 에 복사, launcher.mjs·state.mjs·tray.ps1·leave-flow.ico 복사, state.json 기록
   4. config.json 이 없으면 만들기 (있으면 그대로 둠, 데이터도 건드리지 않음)
   5. Windows 방화벽: 이 포트를 '개인(사설)' 네트워크에서만 허용
   6. 자동 실행 등록: 지금 로그인한 계정이 Windows 에 로그인하면 트레이(tray.ps1)로 실행 (작업 스케줄러, -NoAutoStart 면 등록만)

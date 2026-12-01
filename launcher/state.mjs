@@ -16,7 +16,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 /** 업데이트 적용 (서버가 pending 을 기록하고 종료) */
-export const EXIT_UPDATE = 75;
+const EXIT_UPDATE = 75;
 /** 그냥 재시작 (백업 복구) */
 const EXIT_RESTART = 76;
 /** 새 버전이 이 시간 안에 /api/health 에 새 버전으로 답해야 함 */
@@ -26,7 +26,7 @@ export const BACKOFF_MAX_MS = 60_000;
 /** 이만큼 잘 돌다가 죽었으면 재시작 대기 시간을 처음부터 */
 export const STABLE_MS = 10 * 60_000;
 const LOG_KEEP_DAYS = 30;
-export const DEFAULT_PORT = 8082;
+const DEFAULT_PORT = 8082;
 
 const VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/;
 
@@ -210,7 +210,7 @@ function sleepSync(ms) {
  * renameSync + 잠깐 열린 파일이면 다시 시도 (모두 약 5초).
  * Windows 는 다른 프로세스가 읽는 중인 파일 위로 바꿔 끼우지 못하고 EPERM 을 냄.
  */
-export function renameWithRetry(from, to) {
+function renameWithRetry(from, to) {
   for (let i = 0; ; i++) {
     try {
       renameSync(from, to);
@@ -229,12 +229,12 @@ export function writeJsonAtomic(file, value) {
   renameWithRetry(tmp, file);
 }
 
-/** 서버 주소·포트·데이터 폴더 (서버 config.ts 와 같은 규칙: 환경 변수 > config.json > 기본값) */
+/** 서버 주소·포트·데이터 폴더 (서버 config.ts 와 같은 규칙: config.json > 기본값, 포트는 LEAVE_FLOW_PORT 가 먼저) */
 export function serverSettings(home, env = process.env) {
   const config = readJson(path.join(home, "config.json")) ?? {};
-  const host = String(env.LEAVE_FLOW_HOST ?? config.host ?? "0.0.0.0").trim();
+  const host = String(config.host ?? "0.0.0.0").trim();
   const port = Number(env.LEAVE_FLOW_PORT ?? config.port ?? DEFAULT_PORT);
-  const dataDir = path.resolve(home, env.LEAVE_FLOW_DATA_DIR ?? config.dataDir ?? "data");
+  const dataDir = path.resolve(home, config.dataDir ?? "data");
   return { host, port: Number.isInteger(port) && port > 0 ? port : DEFAULT_PORT, dataDir };
 }
 

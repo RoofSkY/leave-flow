@@ -158,7 +158,6 @@ export function grantFromRow(r: Row): Grant {
     minutes: toNum(r.minutes),
     note: String(r.note),
     source: r.source === "overtime" ? "overtime" : "manual",
-    overtimeRequestId: toNullableNum(r.overtime_request_id),
     createdAt: String(r.created_at),
     updatedAt: String(r.updated_at),
   };

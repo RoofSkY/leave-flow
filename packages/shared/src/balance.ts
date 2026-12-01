@@ -47,7 +47,7 @@ export interface BalanceUsage {
   current?: boolean;
 }
 
-export interface BalanceOptions {
+interface BalanceOptions {
   /**
    * 기준일 (휴가원 미리보기·출력: 휴가 시작일, 경고: 휴가를 쓰는 날).
    * 정한 날짜 소멸은 이 날짜가 든 기간, 부여 후 기간 소멸은 이 날짜에 쓸 수 있는 양, 연도별·누적은 이 날짜의 연도.
@@ -147,7 +147,6 @@ interface TypeTotals {
   year: number;
   periodStart: string | null;
   periodEnd: string | null;
-  asOf: string | null;
 }
 
 /**
@@ -201,7 +200,6 @@ export function computeBalances(
         year: totals.year,
         periodStart: totals.periodStart,
         periodEnd: totals.periodEnd,
-        asOf: totals.asOf,
         grantedMinutes: totals.granted,
         usedMinutes: totals.used,
         remainingMinutes: t.deducts ? totals.granted - totals.used : null,
@@ -259,7 +257,6 @@ function calendarTotals(
     year,
     periodStart: cumulative ? null : `${year}-01-01`,
     periodEnd: `${year}-12-31`,
-    asOf: null,
   };
 }
 
@@ -293,7 +290,7 @@ function expireDateTotals(
       if (u.current && inPeriod(d.date)) current += d.minutes;
     }
   }
-  return { granted, used, current, year: label, periodStart: start, periodEnd: end, asOf: null };
+  return { granted, used, current, year: label, periodStart: start, periodEnd: end };
 }
 
 interface Lot {
@@ -419,7 +416,7 @@ function grantPeriodTotals(
   }
   const used = alive.reduce((s, l) => s + l.consumed, 0) + (debtAsOf ?? debt) + laterUsed;
   const current = alive.reduce((s, l) => s + l.currentTaken, 0) + currentDebtAsOf + currentCovered + laterCurrent;
-  return { granted, used, current, year: yearOf(asOf), periodStart: null, periodEnd: null, asOf };
+  return { granted, used, current, year: yearOf(asOf), periodStart: null, periodEnd: null };
 }
 
 type BalanceRule = Pick<LeaveType, "balanceMode" | "expireMonth" | "expireDay">;

@@ -88,8 +88,6 @@ export interface Grant {
   minutes: number;
   note: string;
   source: GrantSource;
-  /** source = overtime 일 때 연결된 시간외근무 신청서 (수정·삭제는 신청서에서만) */
-  overtimeRequestId: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -154,8 +152,6 @@ export interface BalanceRow {
   /** 계산 기간 (연도별·정한 날짜 소멸). 누적은 시작 null, 부여 후 기간 소멸은 둘 다 null */
   periodStart: string | null;
   periodEnd: string | null;
-  /** 부여 후 기간 소멸: 이 날 쓸 수 있는 양으로 계산. 다른 방식은 null */
-  asOf: string | null;
   grantedMinutes: number;
   usedMinutes: number;
   /** 차감하지 않는 종류는 null */
@@ -239,7 +235,7 @@ export interface LeavePreview {
   totalsByType: { leaveTypeId: number; minutes: number }[];
   /** 잔여 기준 연도 (가장 이른 항목의 시작 연도, 항목이 없으면 올해) */
   year: number;
-  /** 이번 신청을 반영하기 전 잔여 (수정 중이면 그 휴가원과 그 뒤에 낸 휴가원 제외 = 낼 때의 잔여) */
+  /** 이번 신청을 반영하기 전 잔여 (휴가 시작일 기준, 수정 중이면 그 휴가원 제외) */
   balancesBefore: BalanceRow[];
   /** 이번 신청을 반영한 뒤 잔여 */
   balancesAfter: BalanceRow[];
@@ -359,7 +355,7 @@ export interface OvertimeRequest {
   workDetails: string;
   /** 요원·시상: 지급일자 */
   paidOn: string | null;
-  /** 일반: 제출일 = 처음 출력한 날 (null = 미제출·미적립) */
+  /** 일반: 제출일 = 처음 출력한 날 (null = 미제출) */
   submittedOn: string | null;
   status: DocStatus;
   cancelledAt: string | null;
@@ -503,7 +499,6 @@ export interface SystemInfo {
 }
 
 export interface UpdateCheckResult {
-  currentVersion: string;
   latestVersion: string | null;
   updateAvailable: boolean;
   message: string;

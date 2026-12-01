@@ -14,25 +14,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # 사무실 서버가 Windows 라서 Windows 에서만 생기는 문제(다른 프로세스가 연 파일을 바꿔 끼우지 못하는 등)도 확인
-  test-windows:
-    runs-on: windows-latest
-    steps:
-      - run: git config --global core.autocrlf false
-
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-
-      - run: npm ci
-      - run: npm test
-
-  # 설치 프로그램(exe)을 만드는 Inno Setup 이 Windows 전용이라 Windows 에서 만듦
+  # 사무실 서버가 Windows 라서 테스트도 Windows 에서 (다른 프로세스가 연 파일을 바꿔 끼우지 못하는 등 Windows 에서만 생기는 문제 확인).
+  # 설치 프로그램(exe)을 만드는 Inno Setup 도 Windows 전용. 한 작업에서 해서 npm ci 를 한 번만 함
   release:
-    needs: test-windows
     runs-on: windows-latest
     defaults:
       run:
@@ -56,12 +40,15 @@ jobs:
           fi
           echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
 
+      - run: npm ci
+      # 테스트는 예전처럼 PowerShell 에서 (Git Bash 에서는 드라이브 문자 표기 차이로 vitest 가 두 번 로드될 수 있음)
+      - run: npm test
+        shell: pwsh
+      - run: npm run typecheck
+
       - name: Inno Setup 설치
         run: choco install innosetup --no-progress -y
 
-      # 테스트는 test-windows 에서 마침
-      - run: npm ci
-      - run: npm run typecheck
       - run: npm run package
 
       - name: 설치 프로그램 확인

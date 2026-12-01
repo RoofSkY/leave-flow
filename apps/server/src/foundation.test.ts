@@ -95,8 +95,8 @@ describe("기반", () => {
     // 2025-11-30 부여 → 2026-11-29까지
     insertGrant(db, { employeeId: emp, leaveTypeId: annual, grantDate: "2025-11-30", minutes: 7200 });
     const at = async (q: string) => (await app.inject({ method: "GET", url: `/api/balances?employeeId=${emp}&${q}` }));
-    expect((await at("year=2026")).json()[0]).toMatchObject({ asOf: "2026-11-30", remainingMinutes: 0 });
-    expect((await at("date=2026-09-30")).json()[0]).toMatchObject({ asOf: "2026-09-30", remainingMinutes: 7200 });
+    expect((await at("year=2026")).json()[0]).toMatchObject({ remainingMinutes: 0 });
+    expect((await at("date=2026-09-30")).json()[0]).toMatchObject({ remainingMinutes: 7200 });
     expect((await at("date=2026-9-30")).statusCode).toBe(400);
   });
 

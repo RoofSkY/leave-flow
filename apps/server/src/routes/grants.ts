@@ -70,63 +70,18 @@ const grantMinutes = (input: { days: number; hours: number; minutes: number }, e
 export function registerGrantRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db } = ctx;
 
+  // GET /api/grants?year= (화면에서 직원·종류로 거름)
   app.get("/grants", async (req) => {
-    const where: string[] = [HIDDEN_EMPLOYEES];
-    const params: (number | string)[] = [];
-    const employeeId = queryInt(req.query, "employeeId");
-    const leaveTypeId = queryInt(req.query, "leaveTypeId");
     const year = queryInt(req.query, "year");
-    if (employeeId !== undefined) {
-      where.push("employee_id = ?");
-      params.push(employeeId);
-    }
-    if (leaveTypeId !== undefined) {
-      where.push("leave_type_id = ?");
-      params.push(leaveTypeId);
-    }
-    if (year !== undefined) {
-      where.push("substr(grant_date, 1, 4) = ?");
-      params.push(String(year));
-    }
     return queryAll(
       db,
-      `SELECT * FROM leave_grants WHERE ${where.join(" AND ")}
+      `SELECT * FROM leave_grants WHERE ${HIDDEN_EMPLOYEES} ${year !== undefined ? "AND substr(grant_date, 1, 4) = ?" : ""}
        ORDER BY grant_date DESC, id DESC`,
-      params,
+      year !== undefined ? [String(year)] : [],
     ).map(grantFromRow);
   });
 
-  app.post("/grants", async (req, reply) => {
-    const input = parseInput(grantInput, req.body);
-    const created = transaction(db, () => {
-      const { employee, type } = resolveRefs(ctx, input, null);
-      const now = ctx.now();
-      const id = execute(
-        db,
-        `INSERT INTO leave_grants (employee_id, leave_type_id, grant_date, minutes, note, source, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'manual', ?, ?)`,
-        [employee.id, type.id, input.grantDate, grantMinutes(input, employee), input.note, now, now],
-      ).lastInsertRowid;
-      const g = getGrant(ctx, id)!;
-      writeAudit(
-        db,
-        clientIp(req),
-        {
-          entity: "leave_grant",
-          entityId: id,
-          employeeId: employee.id,
-          action: "create",
-          summary: `${employee.name} ${type.name} 부여 (${amountText(g, employee)})`,
-          after: g,
-        },
-        now,
-      );
-      return g;
-    });
-    return reply.status(201).send(created);
-  });
-
-  // 여러 직원 × 여러 종류를 한 번에 (직원 × 종류마다 부여 내역 1건, 변경 이력도 1건씩)
+  // 부여 추가: 여러 직원 × 여러 종류를 한 번에 (직원 × 종류마다 부여 내역 1건, 변경 이력도 1건씩)
   app.post("/grants/bulk", async (req, reply) => {
     const input = parseInput(grantBulkInput, req.body);
     const created = transaction(db, () => {

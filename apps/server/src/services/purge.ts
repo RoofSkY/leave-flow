@@ -42,7 +42,7 @@ export function leaveTypeDeleteCheck(db: Db, t: LeaveType): DeleteCheck {
   if (t.active) {
     blockedReason = "활성 휴가 종류는 삭제할 수 없습니다. 먼저 비활성화하세요.";
   } else if (overtimeRequests > 0) {
-    // 지우면 그 신청서를 복구·출력할 때 적립할 종류가 없어짐
+    // 지우면 그 신청서를 수정·복구할 때 적립할 종류가 없어짐
     blockedReason = `이 종류를 고른 시간외근무 신청서(${overtimeRequests}건)가 있어 삭제할 수 없습니다.`;
   }
   return {

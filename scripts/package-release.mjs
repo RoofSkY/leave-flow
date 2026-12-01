@@ -1,7 +1,7 @@
 // 배포 파일 만들기: npm run build → release/leave-flow-<버전>/ 조립 → release/leave-flow-<버전>.zip + .sha256
 //   (+ Inno Setup 6 이 있으면 설치 프로그램 release/leave-flow-setup-<버전>.exe)
 // 사용: npm run package   (이미 빌드했으면 node scripts/package-release.mjs --no-build)
-// zip 안 (최상위): server.mjs(.map), web/, launcher.mjs, state.mjs, tray.ps1, leave-flow.ico, scripts/(.ps1·.cmd), README.md, docs/, config.example.json, release.json
+// zip 안 (최상위): server.mjs(.map), web/, launcher.mjs, state.mjs, tray.ps1, leave-flow.ico, scripts/(.ps1·.cmd), README.md, docs/, release.json
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -57,22 +57,6 @@ copy("docs", "docs");
 
 const repo = updateRepo();
 writeFileSync(path.join(outDir, "release.json"), `${JSON.stringify({ version, repo }, null, 2)}\n`);
-writeFileSync(
-  path.join(outDir, "config.example.json"),
-  `${JSON.stringify(
-    {
-      port: 8082,
-      nasBackupDir: "\\\\NAS주소\\backup\\leave-flow",
-      backupTimes: ["12:30"],
-      backupKeepDays: 30,
-      updateRepo: repo ?? "owner/leave-flow",
-      autoUpdate: true,
-      updateCheckHours: 6,
-    },
-    null,
-    2,
-  )}\n`,
-);
 
 /** 폴더 안 모든 파일 → { "web/index.html": 내용 } (zip 안 경로는 / 로) */
 function collect(dir, prefix = "", out = {}) {

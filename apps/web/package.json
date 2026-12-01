@@ -1,6 +1,5 @@
 {
   "name": "@leave-flow/web",
-  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,7 +12,7 @@
     "@fullcalendar/interaction": "^6.1.22",
     "@fullcalendar/react": "^6.1.22",
     "@fullcalendar/timegrid": "^6.1.22",
-    "@leave-flow/shared": "^0.1.0",
+    "@leave-flow/shared": "*",
     "@tanstack/react-query": "^5.104.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

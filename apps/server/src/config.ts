@@ -45,8 +45,6 @@ interface ConfigFile {
   backupIntervalHours?: number | null;
   /** 매일 백업 시각들 ["HH:MM", …]. [] = 끔 */
   backupTimes?: string[];
-  /** 예전 설정: 매일 백업 시각 하나 (backupTimes 가 없을 때만 씀) */
-  backupTime?: string;
   /** 0 = 지우지 않음 */
   backupKeepDays?: number;
   updateRepo?: string | null;
@@ -89,9 +87,9 @@ function checkUpdateHours(v: unknown): number {
   return Math.min(576, Math.max(1, v));
 }
 
-/** 자동 백업 방식 읽기. 기본: 매일 12:30, 30일 보관. backupTimes 가 없으면 예전 backupTime 하나 */
+/** 자동 백업 방식 읽기. 기본: 매일 12:30, 30일 보관 */
 function readBackupSchedule(file: ConfigFile): BackupSchedule {
-  const times = file.backupTimes ?? [file.backupTime ?? "12:30"];
+  const times = file.backupTimes ?? ["12:30"];
   if (!Array.isArray(times) || !times.every((t) => typeof t === "string" && isTimeString(t))) {
     throw new Error(`backupTimes 형식이 올바르지 않습니다: ${JSON.stringify(times)}`);
   }
@@ -126,7 +124,7 @@ export function loadConfig(
 
   const backupSchedule = readBackupSchedule(file);
 
-  const dataDir = resolve(env.LEAVE_FLOW_DATA_DIR ?? file.dataDir ?? "data");
+  const dataDir = resolve(file.dataDir ?? "data");
   const webDirRaw = env.LEAVE_FLOW_WEB_DIR ?? defaults.webDir ?? null;
   const webDir = webDirRaw && existsSync(path.join(webDirRaw, "index.html")) ? path.resolve(webDirRaw) : null;
   const repo = (file.updateRepo ?? "").trim();
@@ -134,7 +132,7 @@ export function loadConfig(
   return {
     homeDir,
     // 사무실 LAN의 다른 PC가 접속해야 하므로 기본은 모든 인터페이스
-    host: env.LEAVE_FLOW_HOST ?? file.host ?? "0.0.0.0",
+    host: file.host ?? "0.0.0.0",
     port,
     dataDir,
     dbPath: path.join(dataDir, "leave-flow.db"),

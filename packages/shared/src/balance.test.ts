@@ -296,7 +296,7 @@ describe("부여 후 기간이 지나면 소멸", () => {
     // 01-10 부여는 07-09까지. 6월에 60분 사용
     const usages = [use("2026-06-01", 60)];
     const june = computeBalances(2026, [comp6], grants, [], usages, { date: "2026-06-15" })[0]!;
-    expect(june).toMatchObject({ asOf: "2026-06-15", grantedMinutes: 420, usedMinutes: 60, remainingMinutes: 360 });
+    expect(june).toMatchObject({ grantedMinutes: 420, usedMinutes: 60, remainingMinutes: 360 });
     // 7/10이면 01-10 부여(남은 240분)가 사라지고 05-01 부여 120분만 남음
     const july = computeBalances(2026, [comp6], grants, [], usages, { date: "2026-07-10" })[0]!;
     expect(july).toMatchObject({ grantedMinutes: 120, usedMinutes: 0, remainingMinutes: 120 });
@@ -439,9 +439,9 @@ describe("부여 후 기간이 지나면 소멸", () => {
     const usages = [use("2026-11-02", 120), use("2027-01-05", 60)];
     const now = computeBalances(2026, [comp6], grants, [], usages, { today: "2026-10-20" })[0]!;
     // 09-01 부여는 2027-02-28까지라 2027-01-05 사용도 이 부여에서 씀
-    expect(now).toMatchObject({ asOf: "2026-10-20", grantedMinutes: 300, usedMinutes: 180, remainingMinutes: 120 });
+    expect(now).toMatchObject({ grantedMinutes: 300, usedMinutes: 180, remainingMinutes: 120 });
     const last = computeBalances(2025, [comp6], grants, [], usages, { today: "2026-10-20" })[0]!;
-    expect(last).toMatchObject({ asOf: "2025-12-31", grantedMinutes: 0, remainingMinutes: 0 });
+    expect(last).toMatchObject({ grantedMinutes: 0, remainingMinutes: 0 });
   });
 
   it("기존 잔여량은 기준일자에 받은 부여로 봄", () => {

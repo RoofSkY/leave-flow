@@ -144,7 +144,6 @@ describe("launcher 상태 전환", () => {
     expect(serverSettings(home, { LEAVE_FLOW_PORT: "8200" }).port).toBe(8200);
     writeFileSync(path.join(home, "config.json"), JSON.stringify({ host: " 192.168.100.23 ", port: 8123 }));
     expect(serverSettings(home, {}).host).toBe("192.168.100.23");
-    expect(serverSettings(home, { LEAVE_FLOW_HOST: "::" }).host).toBe("::");
   });
 
   it("상태 확인 주소: 모든 주소에서 받으면 127.0.0.1, 특정 주소면 그 주소", () => {

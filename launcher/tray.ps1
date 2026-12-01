@@ -10,25 +10,6 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $InstallDir = $PSScriptRoot
 $Title = "leave-flow 휴가원 관리"
 
-# 콘솔 창이 붙어 있으면 (v0.2.0 이 등록한 예약 작업·바로가기처럼 powershell 을 바로 실행한 경우) conhost --headless 로
-# 다시 실행하고 끝냄 → 창이 바로 닫히고, 창을 닫아도 서버가 꺼지지 않음. 자동 업데이트로는 tray.ps1 만 바뀌므로
-# 예약 작업의 실행 명령도 여기서 고침 (권한이 없으면 실패해도 그대로 둠 — 다음 로그인에도 이 경로로 다시 실행됨)
-Add-Type -Namespace LeaveFlow -Name Native -MemberDefinition '[DllImport("kernel32.dll")] public static extern System.IntPtr GetConsoleWindow();'
-if ([LeaveFlow.Native]::GetConsoleWindow() -ne [IntPtr]::Zero -and -not $env:LEAVE_FLOW_HEADLESS) {
-  $env:LEAVE_FLOW_HEADLESS = "1"
-  $conhostExe = Join-Path $env:WINDIR "System32\conhost.exe"
-  $trayArgs = "--headless `"$(Join-Path $PSHOME 'powershell.exe')`" -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
-  Start-Process -FilePath $conhostExe -ArgumentList $trayArgs -WorkingDirectory $InstallDir -WindowStyle Hidden
-  try {
-    $task = Get-ScheduledTask -TaskName "leave-flow" -ErrorAction Stop
-    if ($task.Actions[0].Arguments -match 'tray\.ps1' -and $task.Actions[0].Execute -notmatch 'conhost\.exe$') {
-      Set-ScheduledTask -TaskName "leave-flow" -ErrorAction Stop `
-        -Action (New-ScheduledTaskAction -Execute $conhostExe -Argument $trayArgs -WorkingDirectory $InstallDir) | Out-Null
-    }
-  } catch { }
-  exit 0
-}
-
 function Show-Error($msg) {
   [void][System.Windows.Forms.MessageBox]::Show($msg, $Title, "OK", "Error")
 }
