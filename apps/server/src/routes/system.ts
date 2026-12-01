@@ -23,7 +23,8 @@ const EXIT_RESTORE = 76;
 
 /** 화면에서 고른 DB 파일로 복구: 파일 내용을 그대로(application/octet-stream) 받는 경로와 최대 크기 */
 export const UPLOAD_RESTORE_PATH = "/api/backups/upload";
-const UPLOAD_LIMIT_BYTES = 500 * 1024 * 1024;
+// 본문을 메모리에 통째로 받으므로 실제 DB(수 MB)보다 넉넉하되 같은 PC의 다른 프로그램에 부담이 없게
+const UPLOAD_LIMIT_BYTES = 100 * 1024 * 1024;
 
 const restoreInput = z.object({
   name: z.string({ error: "복구할 백업을 선택하세요." }).min(1, "복구할 백업을 선택하세요.").max(200),
