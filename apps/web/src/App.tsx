@@ -1,46 +1,62 @@
+import { Suspense, lazy, type ComponentType } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { AdminLayout, AppLayout } from "./layout/AppLayout.tsx";
 import { CalendarPage } from "./pages/CalendarPage.tsx";
 import { LeaveListPage } from "./pages/LeaveListPage.tsx";
 import { BalancesPage } from "./pages/BalancesPage.tsx";
-import { AuditLogPage } from "./pages/admin/AuditLogPage.tsx";
-import { EmployeesPage } from "./pages/admin/EmployeesPage.tsx";
-import { GrantsPage } from "./pages/admin/GrantsPage.tsx";
-import { HolidaysPage } from "./pages/admin/HolidaysPage.tsx";
-import { LeaveTypesPage } from "./pages/admin/LeaveTypesPage.tsx";
-import { OpeningBalancesPage } from "./pages/admin/OpeningBalancesPage.tsx";
-import { SettingsPage } from "./pages/admin/SettingsPage.tsx";
-import { SystemPage } from "./pages/admin/SystemPage.tsx";
-import { UsagePage } from "./pages/admin/UsagePage.tsx";
-import { OvertimePage } from "./pages/overtime/OvertimePage.tsx";
-import { LeavePrintPage } from "./pages/print/LeavePrintPage.tsx";
-import { OvertimePrintPage } from "./pages/print/OvertimePrintPage.tsx";
-import { EmptyState } from "./components/ui/index.tsx";
+import { EmptyState, Spinner } from "./components/ui/index.tsx";
+
+/** 자주 쓰지 않는 화면(관리·출력·시간외근무)은 처음 열 때 불러옴 → 첫 화면(달력)을 빨리 띄움 */
+function lazyPage<M, K extends keyof M>(load: () => Promise<M>, name: K) {
+  return lazy(async () => ({ default: (await load())[name] as ComponentType }));
+}
+
+const AuditLogPage = lazyPage(() => import("./pages/admin/AuditLogPage.tsx"), "AuditLogPage");
+const EmployeesPage = lazyPage(() => import("./pages/admin/EmployeesPage.tsx"), "EmployeesPage");
+const GrantsPage = lazyPage(() => import("./pages/admin/GrantsPage.tsx"), "GrantsPage");
+const HolidaysPage = lazyPage(() => import("./pages/admin/HolidaysPage.tsx"), "HolidaysPage");
+const LeaveTypesPage = lazyPage(() => import("./pages/admin/LeaveTypesPage.tsx"), "LeaveTypesPage");
+const OpeningBalancesPage = lazyPage(() => import("./pages/admin/OpeningBalancesPage.tsx"), "OpeningBalancesPage");
+const SettingsPage = lazyPage(() => import("./pages/admin/SettingsPage.tsx"), "SettingsPage");
+const SystemPage = lazyPage(() => import("./pages/admin/SystemPage.tsx"), "SystemPage");
+const UsagePage = lazyPage(() => import("./pages/admin/UsagePage.tsx"), "UsagePage");
+const OvertimePage = lazyPage(() => import("./pages/overtime/OvertimePage.tsx"), "OvertimePage");
+const LeavePrintPage = lazyPage(() => import("./pages/print/LeavePrintPage.tsx"), "LeavePrintPage");
+const OvertimePrintPage = lazyPage(() => import("./pages/print/OvertimePrintPage.tsx"), "OvertimePrintPage");
+
+/** 불러오는 동안 메뉴는 그대로 두고 그 자리에만 표시 */
+function Lazy({ page: Page }: { page: ComponentType }) {
+  return (
+    <Suspense fallback={<Spinner />}>
+      <Page />
+    </Suspense>
+  );
+}
 
 export function App() {
   return (
     <Routes>
       {/* 출력 화면은 메뉴 없이 A4 양식만 */}
-      <Route path="/print/leave/:id" element={<LeavePrintPage />} />
-      <Route path="/print/overtime/:id" element={<OvertimePrintPage />} />
+      <Route path="/print/leave/:id" element={<Lazy page={LeavePrintPage} />} />
+      <Route path="/print/overtime/:id" element={<Lazy page={OvertimePrintPage} />} />
 
       <Route element={<AppLayout />}>
         <Route index element={<Navigate to="/calendar" replace />} />
         <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/leave-requests" element={<LeaveListPage />} />
         <Route path="/balances" element={<BalancesPage />} />
-        <Route path="/overtime" element={<OvertimePage />} />
+        <Route path="/overtime" element={<Lazy page={OvertimePage} />} />
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<Navigate to="/admin/employees" replace />} />
-          <Route path="employees" element={<EmployeesPage />} />
-          <Route path="leave-types" element={<LeaveTypesPage />} />
-          <Route path="grants" element={<GrantsPage />} />
-          <Route path="opening-balances" element={<OpeningBalancesPage />} />
-          <Route path="holidays" element={<HolidaysPage />} />
-          <Route path="settings" element={<SettingsPage />} />
-          <Route path="usage" element={<UsagePage />} />
-          <Route path="audit-logs" element={<AuditLogPage />} />
-          <Route path="system" element={<SystemPage />} />
+          <Route path="employees" element={<Lazy page={EmployeesPage} />} />
+          <Route path="leave-types" element={<Lazy page={LeaveTypesPage} />} />
+          <Route path="grants" element={<Lazy page={GrantsPage} />} />
+          <Route path="opening-balances" element={<Lazy page={OpeningBalancesPage} />} />
+          <Route path="holidays" element={<Lazy page={HolidaysPage} />} />
+          <Route path="settings" element={<Lazy page={SettingsPage} />} />
+          <Route path="usage" element={<Lazy page={UsagePage} />} />
+          <Route path="audit-logs" element={<Lazy page={AuditLogPage} />} />
+          <Route path="system" element={<Lazy page={SystemPage} />} />
         </Route>
         <Route
           path="*"

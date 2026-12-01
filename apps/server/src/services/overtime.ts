@@ -26,7 +26,7 @@ import { badRequest, conflict, notFound } from "../lib/errors.ts";
 import { parseInput } from "../lib/http.ts";
 import { writeAudit } from "./audit.ts";
 import { recordPrint } from "./print.ts";
-import { employeeTargetInfo, getEmployee, getLeaveType, getOvertimeRequest, overtimeFromRow } from "./queries.ts";
+import { employeeTargetInfo, getEmployee, getLeaveType, getOvertimeRequest, overtimesFromRows } from "./queries.ts";
 
 /** 적립 부여 내역의 비고 (일반은 근무시간을 붙임) */
 const GRANT_NOTE: Record<Exclude<OvertimeKind, "general">, string> = {
@@ -89,7 +89,7 @@ export function listOvertime(
   // 기준 날짜(일반 = 근무일, 요원·시상 = 지급일)가 최근인 것부터, 같은 날 일반은 근무 시작시각이 늦은 것부터
   const sql = `SELECT * FROM overtime_requests ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
     ORDER BY ${baseDate} DESC, work_start_at DESC, id DESC`;
-  return queryAll(db, sql, params).map((r) => overtimeFromRow(db, r));
+  return overtimesFromRows(db, queryAll(db, sql, params));
 }
 
 /** 출력 데이터 (기록·적립 없음). 일반: 제출일(미제출이면 오늘), 요원·시상: 오늘 */

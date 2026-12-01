@@ -17,6 +17,7 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
-    chunkSizeWarningLimit: 1500,
+    // 첫 화면 묶음(React·FullCalendar 포함)이 약 600kB. 이보다 많이 커지면 경고 (관리·출력 화면은 따로 나눠 불러옴)
+    chunkSizeWarningLimit: 700,
   },
 });

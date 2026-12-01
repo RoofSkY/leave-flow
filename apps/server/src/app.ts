@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import fastifyCompress from "@fastify/compress";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyRequest } from "fastify";
 import type { AppContext } from "./context.ts";
@@ -136,6 +137,9 @@ export async function buildApp(ctx: AppContext, opts: BuildAppOptions): Promise<
     reply.header("Content-Security-Policy", "frame-ancestors 'none'");
     reply.header("X-Content-Type-Options", "nosniff");
   });
+
+  // 응답 압축 (휴가원 목록 등 큰 JSON·화면 파일). brotli 는 큰 응답에서 느려 gzip 만
+  await app.register(fastifyCompress, { encodings: ["gzip"] });
 
   // 다른 사이트·다른 주소에서 온 API 요청 차단 (화면 파일은 검사하지 않음)
   const allowedHosts = new Set(

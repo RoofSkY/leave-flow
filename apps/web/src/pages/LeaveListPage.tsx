@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { dayMinutesOf, formatLeaveMinutes, formatPeriod, needsReprint, type LeaveRequest } from "@leave-flow/shared";
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { LeaveDetailModal } from "../components/leave/LeaveDetailModal.tsx";
 import { LeaveEditor, type EditorTarget } from "../components/leave/LeaveEditor.tsx";
@@ -37,6 +37,69 @@ function printMatches(r: LeaveRequest, filter: PrintFilter): boolean {
 function totalText(r: LeaveRequest): string {
   return formatLeaveMinutes(r.totalMinutes, dayMinutesOf(r));
 }
+
+/** 목록 한 줄. 상세 창을 여닫아도 다시 그리지 않게 memo (휴가원 객체는 다시 불러와도 바뀌지 않으면 그대로) */
+const LeaveListRow = memo(function LeaveListRow({
+  r,
+  thisYear,
+  onOpen,
+}: {
+  r: LeaveRequest;
+  thisYear: number;
+  onOpen: (id: number) => void;
+}) {
+  return (
+    <tr className={r.status === "cancelled" ? "is-cancelled" : undefined} onClick={() => onOpen(r.id)}>
+      <td className="nowrap">
+        <button
+          type="button"
+          className="lf-list-who"
+          aria-label={`${r.employeeName} 휴가원 상세 보기`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpen(r.id);
+          }}
+        >
+          <ColorDot color={r.color} />
+          {r.employeeName}
+        </button>
+        {r.department && <span className="lf-list-dept">{r.department}</span>}
+        {r.employeeDeleted && <span className="lf-list-dept">삭제된 직원</span>}
+      </td>
+      <td>
+        <ul className="lf-list-periods">
+          {requestPeriods(r).map((p) => (
+            <li key={p.key}>
+              <span className="lf-list-type">{p.typeName}</span>
+              {formatPeriod(p.startAt, p.endAt)}
+            </li>
+          ))}
+        </ul>
+      </td>
+      <td className="num nowrap">
+        {totalText(r)}
+        {r.noDeduct && (
+          <>
+            {" "}
+            <Badge title="이 휴가원의 사용은 잔여에서 빼지 않습니다.">미차감</Badge>
+          </>
+        )}
+      </td>
+      <td>{r.status === "active" ? <Badge tone="accent">신청</Badge> : <Badge tone="danger">취소됨</Badge>}</td>
+      <td className="nowrap">{formatDateKo(r.appliedOn, r.appliedOn.slice(0, 4) !== String(thisYear))}</td>
+      <td className="nowrap">
+        {r.lastPrintedAt ? formatTimestamp(r.lastPrintedAt) : <span className="faint">출력 안 함</span>}
+        {needsReprint(r) && (
+          <div>
+            <Badge tone="warning" title="출력한 뒤에 수정·복구되어 출력한 종이와 내용이 다를 수 있습니다. 다시 출력해 결재를 받으세요.">
+              다시 출력 필요
+            </Badge>
+          </div>
+        )}
+      </td>
+    </tr>
+  );
+});
 
 /** 휴가원 목록 (/leave-requests): 기간·상태·직원·휴가 종류 필터로 찾아 상세에서 수정·취소·복구·출력 */
 export function LeaveListPage() {
@@ -173,61 +236,7 @@ export function LeaveListPage() {
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr
-                  key={r.id}
-                  className={r.status === "cancelled" ? "is-cancelled" : undefined}
-                  onClick={() => setDetailId(r.id)}
-                >
-                  <td className="nowrap">
-                    <button
-                      type="button"
-                      className="lf-list-who"
-                      aria-label={`${r.employeeName} 휴가원 상세 보기`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDetailId(r.id);
-                      }}
-                    >
-                      <ColorDot color={r.color} />
-                      {r.employeeName}
-                    </button>
-                    {r.department && <span className="lf-list-dept">{r.department}</span>}
-                    {r.employeeDeleted && <span className="lf-list-dept">삭제된 직원</span>}
-                  </td>
-                  <td>
-                    <ul className="lf-list-periods">
-                      {requestPeriods(r).map((p) => (
-                        <li key={p.key}>
-                          <span className="lf-list-type">{p.typeName}</span>
-                          {formatPeriod(p.startAt, p.endAt)}
-                        </li>
-                      ))}
-                    </ul>
-                  </td>
-                  <td className="num nowrap">
-                    {totalText(r)}
-                    {r.noDeduct && (
-                      <>
-                        {" "}
-                        <Badge title="이 휴가원의 사용은 잔여에서 빼지 않습니다.">미차감</Badge>
-                      </>
-                    )}
-                  </td>
-                  <td>
-                    {r.status === "active" ? <Badge tone="accent">신청</Badge> : <Badge tone="danger">취소됨</Badge>}
-                  </td>
-                  <td className="nowrap">{formatDateKo(r.appliedOn, r.appliedOn.slice(0, 4) !== String(thisYear))}</td>
-                  <td className="nowrap">
-                    {r.lastPrintedAt ? formatTimestamp(r.lastPrintedAt) : <span className="faint">출력 안 함</span>}
-                    {needsReprint(r) && (
-                      <div>
-                        <Badge tone="warning" title="출력한 뒤에 수정·복구되어 출력한 종이와 내용이 다를 수 있습니다. 다시 출력해 결재를 받으세요.">
-                          다시 출력 필요
-                        </Badge>
-                      </div>
-                    )}
-                  </td>
-                </tr>
+                <LeaveListRow key={r.id} r={r} thisYear={thisYear} onOpen={setDetailId} />
               ))}
             </tbody>
           </table>

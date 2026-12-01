@@ -790,6 +790,15 @@ describe("목록", () => {
     expect(await ids("?from=2026-10-15")).toEqual([s2026]);
     expect(await ids("?to=2025-11-30")).toEqual([a2025]);
     expect((await get(t, "/api/overtime?from=2026-13-01")).status).toBe(400);
+    // 목록도 신청서마다 대상자·적립 여부 (취소한 신청서는 회수돼 적립 안 됨)
+    const all = (await get<OvertimeRequest[]>(t, "/api/overtime?status=all")).body;
+    expect(all.map((r) => [r.id, r.targets.map((x) => x.employeeId), r.accrued])).toEqual([
+      [s2026, [t.agent1], true],
+      [g2026, [t.hong], false],
+      [g2025, [t.kim], true],
+      [s2025, [t.agent2], true],
+      [a2025, [t.agent1], true],
+    ]);
 
     expect((await get(t, "/api/overtime?kind=x")).status).toBe(400);
     expect((await get(t, "/api/overtime?status=x")).status).toBe(400);

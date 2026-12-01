@@ -56,6 +56,11 @@ const MONTH_WEEKS = 6;
 /** 휠을 이만큼(px) 굴리면 한 주 (마우스 휠 한 칸이 보통 100) */
 const WHEEL_STEP = 100;
 
+// FullCalendar 는 이 옵션들을 참조로 비교하므로 렌더마다 새로 만들면 달력 전체를 다시 그림 → 모듈 상수로
+const PLUGINS = [dayGridPlugin, timeGridPlugin, interactionPlugin];
+const CUSTOM_VIEWS = { [MONTH_VIEW]: { type: "dayGrid", duration: { weeks: MONTH_WEEKS } } };
+const SLOT_LABEL_FORMAT = { hour: "2-digit", minute: "2-digit", hour12: false } as const;
+
 const VIEWS: { type: ViewType; label: string; key: string }[] = [
   { type: WEEK_VIEW, label: "주", key: "W" },
   { type: MONTH_VIEW, label: "월", key: "M" },
@@ -608,9 +613,9 @@ export function LeaveCalendar({
       <div className="lf-cal-body" ref={bodyRef}>
         <FullCalendar
           ref={calRef}
-          plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
+          plugins={PLUGINS}
           locale={koLocale}
-          views={{ [MONTH_VIEW]: { type: "dayGrid", duration: { weeks: MONTH_WEEKS } } }}
+          views={CUSTOM_VIEWS}
           initialView={initialView}
           initialDate={initialDate}
           headerToolbar={false}
@@ -638,7 +643,7 @@ export function LeaveCalendar({
           slotMaxTime={slots.max}
           slotDuration="00:30:00"
           snapDuration="00:10:00"
-          slotLabelFormat={{ hour: "2-digit", minute: "2-digit", hour12: false }}
+          slotLabelFormat={SLOT_LABEL_FORMAT}
           expandRows
           nowIndicator
         />

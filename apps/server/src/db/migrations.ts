@@ -329,4 +329,18 @@ WHERE o.kind = 'general' AND o.status = 'active' AND o.work_start_at IS NOT NULL
 ORDER BY o.id, ot.sort_order, ot.id;
 `,
   },
+  {
+    version: 10,
+    name: "lookup_indexes",
+    sql: `
+-- 자주 찾는 열 인덱스: 휴가 종류 사용 여부(관리 화면·잔여 계산마다), 직원별 적용 대상·시간외근무 대상,
+-- 아직 끝나지 않은 휴가원 (공휴일이 바뀐 뒤 다시 계산)
+CREATE INDEX leave_request_items_type ON leave_request_items (leave_type_id);
+CREATE INDEX leave_request_items_end ON leave_request_items (end_at);
+CREATE INDEX leave_grants_type ON leave_grants (leave_type_id);
+CREATE INDEX opening_balances_type ON opening_balances (leave_type_id);
+CREATE INDEX leave_type_employees_employee ON leave_type_employees (employee_id);
+CREATE INDEX overtime_targets_employee ON overtime_targets (employee_id);
+`,
+  },
 ];

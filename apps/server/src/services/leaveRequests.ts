@@ -27,7 +27,7 @@ import {
 } from "@leave-flow/shared";
 import { execute, parseJson, queryAll, queryOne, type Db } from "../db/index.ts";
 import { badRequest } from "../lib/errors.ts";
-import { getEmployeeBalances } from "./balances.ts";
+import { balancesFromRecords, getEmployeeBalances, loadBalanceRecords, type BalanceRecords } from "./balances.ts";
 import { byDateJson, computeItemUsage, parseByDate, withManualMinutes } from "./leaveUsage.ts";
 import { employeeTargetInfo, getEmployee, listLeaveTypes, typeLabelSql } from "./queries.ts";
 
@@ -114,22 +114,13 @@ function extraUsageOf(items: readonly WarningItem[]): BalanceUsage[] {
  * - 누적 종류(소진 포함): 이번에 그 종류를 처음 쓰는 연도보다 뒤에 그 종류 기록(먼저 낸 다른 신청 상태 휴가원 사용·부여·기존 잔여)이 있는 연도.
  *   누적 잔여는 뒤 연도에도 이번 사용분이 들어가므로, 이미 신청해 둔 다음 해 휴가 때문에 그 해 잔여가 음수가 될 수 있음
  */
-function overBalanceYears(
-  db: Db,
-  employeeId: number,
-  items: readonly WarningItem[],
-  excludeRequestId: number | null,
-): number[] {
+function overBalanceYears(rec: BalanceRecords, items: readonly WarningItem[], excludeRequestId: number | null): number[] {
   const years = new Set<number>();
   for (const i of items) {
     for (const [y, m] of Object.entries(i.minutesByYear)) if (m > 0) years.add(Number(y));
   }
 
-  const cumulative = new Set(
-    listLeaveTypes(db, { includeInactive: true })
-      .filter((t) => isCumulativeMode(t.balanceMode))
-      .map((t) => t.id),
-  );
+  const cumulative = new Set(rec.types.filter((t) => isCumulativeMode(t.balanceMode)).map((t) => t.id));
   /** 누적 종류별 이번 항목의 가장 이른 사용 연도 */
   const firstYear = new Map<number, number>();
   for (const i of items) {
@@ -141,27 +132,23 @@ function overBalanceYears(
   }
 
   if (firstYear.size > 0) {
-    const records = queryAll<{ leave_type_id: number; minutes_by_year: string | null; year: number | null }>(
-      db,
-      `SELECT i.leave_type_id, i.minutes_by_year, NULL AS year
-         FROM leave_request_items i JOIN leave_requests r ON r.id = i.request_id
-        WHERE r.employee_id = ? AND r.status = 'active' AND r.no_deduct = 0 AND r.id < ?
-       UNION ALL
-       SELECT leave_type_id, NULL, CAST(substr(grant_date, 1, 4) AS INTEGER) FROM leave_grants WHERE employee_id = ?
-       UNION ALL
-       SELECT leave_type_id, NULL, year FROM opening_balances WHERE employee_id = ?`,
-      [employeeId, excludeRequestId ?? Number.MAX_SAFE_INTEGER, employeeId, employeeId],
-    );
+    const before = excludeRequestId ?? Number.MAX_SAFE_INTEGER;
+    const records: { leaveTypeId: number; years: number[] }[] = [
+      ...rec.items
+        .filter((i) => i.requestId < before)
+        .map((i) => ({
+          leaveTypeId: i.leaveTypeId,
+          years: Object.entries(i.minutesByYear)
+            .filter(([, m]) => m > 0)
+            .map(([y]) => Number(y)),
+        })),
+      ...rec.grants.map((g) => ({ leaveTypeId: g.leaveTypeId, years: [yearOf(g.grantDate)] })),
+      ...rec.openings.map((o) => ({ leaveTypeId: o.leaveTypeId, years: [o.year] })),
+    ];
     for (const r of records) {
-      const from = firstYear.get(Number(r.leave_type_id));
+      const from = firstYear.get(r.leaveTypeId);
       if (from === undefined) continue;
-      const recordYears =
-        r.year !== null
-          ? [Number(r.year)]
-          : Object.entries(parseJson<Record<string, number>>(r.minutes_by_year, {}))
-              .filter(([, m]) => m > 0)
-              .map(([y]) => Number(y));
-      for (const y of recordYears) if (y > from) years.add(y);
+      for (const y of r.years) if (y > from) years.add(y);
     }
   }
   return [...years].sort((a, b) => a - b);
@@ -172,19 +159,16 @@ function overBalanceYears(
  * 부여가 해를 넘겨 이어지므로 이번 사용이 그날을 부족하게 만들 수 있음 (그날 잔여는 그 해 말까지만 보므로 따로 확인)
  */
 function laterUseDates(
-  db: Db,
-  employeeId: number,
+  rec: BalanceRecords,
   leaveTypeId: number,
   fromYear: number,
   excludeRequestId: number | null,
 ): string[] {
-  const rows = queryAll<{ minutes_by_date: string }>(
-    db,
-    `SELECT i.minutes_by_date FROM leave_request_items i JOIN leave_requests r ON r.id = i.request_id
-      WHERE r.employee_id = ? AND r.status = 'active' AND r.no_deduct = 0 AND r.id < ? AND i.leave_type_id = ?`,
-    [employeeId, excludeRequestId ?? Number.MAX_SAFE_INTEGER, leaveTypeId],
-  );
-  const dates = rows.flatMap((r) => parseByDate(r.minutes_by_date).map((d) => d.date)).filter((d) => yearOf(d) > fromYear);
+  const before = excludeRequestId ?? Number.MAX_SAFE_INTEGER;
+  const dates = rec.items
+    .filter((i) => i.requestId < before && i.leaveTypeId === leaveTypeId)
+    .flatMap((i) => i.byDate().map((d) => d.date))
+    .filter((d) => yearOf(d) > fromYear);
   return [...new Set(dates)].sort();
 }
 
@@ -194,6 +178,7 @@ function laterUseDates(
  * 잔여 초과는 excludeRequestId 휴가원보다 먼저 낸 휴가원만 사용량에 넣음 (그 휴가원을 낼 때의 잔여, 미리보기·출력과 같게).
  * 미차감 휴가원(noDeduct)은 잔여를 쓰지 않으므로 잔여 초과는 확인하지 않음.
  * @param dayMinutes 경고 문구의 1일(분). 기본: 지금 직원 근무시간 (복구는 휴가원에 저장된 근무시간)
+ * @param records 이미 읽은 잔여 계산 재료 (비활성 종류 포함, 미리보기가 넘김). 없으면 필요할 때 한 번 읽음
  */
 export function collectWarnings(
   db: Db,
@@ -202,20 +187,23 @@ export function collectWarnings(
   excludeRequestId: number | null,
   noDeduct = false,
   dayMinutes = dayMinutesOf(getEmployee(db, employeeId)),
+  records?: BalanceRecords,
 ): Warning[] {
   const warnings: Warning[] = [];
   if (items.length === 0) return warnings;
 
+  // 미차감 휴가원은 잔여 초과를 확인하지 않으므로 재료를 읽지 않음
+  const rec = noDeduct ? null : (records ?? loadBalanceRecords(db, employeeId, true));
+
   // 잔여 초과: 이번 사용이 들어가는 (종류, 연도)마다 신청 후 잔여가 음수인지
-  const years = noDeduct ? [] : overBalanceYears(db, employeeId, items, excludeRequestId);
+  const years = rec ? overBalanceYears(rec, items, excludeRequestId) : [];
   const extraUsage = extraUsageOf(items);
   const warned = new Set<string>();
   for (const y of years) {
-    const rows = getEmployeeBalances(db, employeeId, y, {
+    const rows = balancesFromRecords(rec!, y, {
       excludeRequestId,
       upToRequestId: excludeRequestId,
       extraUsage,
-      includeInactiveTypes: true,
     });
     const label = distinctLeaveTypeLabels(rows);
     for (const row of rows) {
@@ -240,25 +228,22 @@ export function collectWarnings(
   }
 
   // 정한 날짜 소멸·부여 후 기간 소멸: 이번 항목이 쓰는 날마다 (기간이 바뀌는 첫날 기준) 신청 후 잔여 확인
-  const dated = noDeduct
-    ? []
-    : listLeaveTypes(db, { includeInactive: true }).filter(
-        (t) => t.balanceMode === "expire_date" || t.balanceMode === "grant_period",
-      );
+  const dated = rec
+    ? rec.types.filter((t) => t.balanceMode === "expire_date" || t.balanceMode === "grant_period")
+    : [];
   for (const t of dated) {
     const days = [...new Set(items.filter((i) => i.leaveTypeId === t.id).flatMap((i) => i.byDate.map((d) => d.date)))].sort();
     // 부여 후 기간은 부여가 해를 넘겨 이어지므로, 먼저 낸 휴가원이 뒤 연도에 쓰는 날도 확인 (이번 사용 때문에 부족해질 때만)
     const laterDays =
       t.balanceMode === "grant_period" && days.length > 0
-        ? laterUseDates(db, employeeId, t.id, yearOf(days[0]!), excludeRequestId)
+        ? laterUseDates(rec!, t.id, yearOf(days[0]!), excludeRequestId)
         : [];
     const checked = new Set<string>();
     const rowsAt = (date: string, extra: readonly BalanceUsage[]) =>
-      getEmployeeBalances(db, employeeId, yearOf(date), {
+      balancesFromRecords(rec!, yearOf(date), {
         excludeRequestId,
         upToRequestId: excludeRequestId,
         extraUsage: extra,
-        includeInactiveTypes: true,
         date,
       });
     for (const [date, own] of [...days.map((d) => [d, true] as const), ...laterDays.map((d) => [d, false] as const)]) {
@@ -374,24 +359,19 @@ export function buildPreview(
   const date = balanceDateOf(items, today);
   const year = yearOf(date);
   const usedTypes = new Set(items.map((i) => i.leaveTypeId));
-  const activeTypes = new Set(listLeaveTypes(db).map((t) => t.id));
+  // 잔여 계산 재료는 한 번만 읽어 신청 전·후 잔여와 경고에 함께 씀
+  const rec = loadBalanceRecords(db, employeeId, true);
+  const activeTypes = new Set(rec.types.filter((t) => t.active).map((t) => t.id));
   const visible = (rows: BalanceRow[]) =>
     rows.filter((r) => activeTypes.has(r.leaveTypeId) || usedTypes.has(r.leaveTypeId));
   // 출력 양식과 같게: 휴가 시작일까지 쓴 다른 휴가원 (수정 중인 휴가원은 빼고, 낸 순서와 무관) + 이번 신청
-  const balancesBefore = getEmployeeBalances(db, employeeId, year, {
-    excludeRequestId,
-    usageUntil: date,
-    includeInactiveTypes: true,
-    date,
-    today,
-  });
+  const balancesBefore = balancesFromRecords(rec, year, { excludeRequestId, usageUntil: date, date, today });
   // 미차감 휴가원은 신청 후 잔여 = 신청 전 잔여
   const balancesAfter = noDeduct
     ? balancesBefore
-    : getEmployeeBalances(db, employeeId, year, {
+    : balancesFromRecords(rec, year, {
         excludeRequestId,
         usageUntil: date,
-        includeInactiveTypes: true,
         extraUsage: extraUsageOf(valid),
         date,
         today,
@@ -408,7 +388,7 @@ export function buildPreview(
     year,
     balancesBefore: visible(balancesBefore),
     balancesAfter: visible(balancesAfter),
-    warnings: collectWarnings(db, employeeId, valid, excludeRequestId, noDeduct),
+    warnings: collectWarnings(db, employeeId, valid, excludeRequestId, noDeduct, undefined, rec),
   };
 }
 

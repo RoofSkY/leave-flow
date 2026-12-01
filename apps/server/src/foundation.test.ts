@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { checkApiRequest, hostnameOf } from "./app.ts";
 import { execute, queryAll, transaction, type Db } from "./db/index.ts";
@@ -325,6 +326,23 @@ describe("다른 사이트·주소에서 온 API 요청 차단", () => {
     expect(get("localhost:8080")).toBeNull();
     expect(get(`${os.hostname()}:8080`)).toBeNull();
     expect(get("localhost.evil.example")).toMatchObject({ status: 403 });
+  });
+});
+
+describe("응답 압축", () => {
+  it("큰 JSON 응답은 받을 수 있는 요청에만 gzip", async () => {
+    const { app, db } = await createTestApp();
+    const emp = insertEmployee(db, { name: "홍길동" });
+    const annual = insertLeaveType(db, { name: "연차" });
+    for (let d = 1; d <= 20; d++) {
+      insertGrant(db, { employeeId: emp, leaveTypeId: annual, grantDate: `2026-01-${String(d).padStart(2, "0")}`, minutes: 60 });
+    }
+    const gz = await app.inject({ url: "/api/grants", headers: { "accept-encoding": "gzip, deflate, br" } });
+    expect(gz.headers["content-encoding"]).toBe("gzip");
+    expect(JSON.parse(gunzipSync(gz.rawPayload).toString("utf8"))).toHaveLength(20);
+    const plain = await app.inject({ url: "/api/grants" });
+    expect(plain.headers["content-encoding"]).toBeUndefined();
+    expect(plain.json()).toHaveLength(20);
   });
 });
 

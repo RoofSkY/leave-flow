@@ -272,19 +272,35 @@ function overtimeTargetFromRow(r: Row): OvertimeTarget {
   };
 }
 
-export function overtimeFromRow(db: Db, r: Row): OvertimeRequest {
-  const id = toNum(r.id);
-  const kind = r.kind as OvertimeKind;
-  const targets = queryAll(
+/** 여러 신청서를 한 번에: 대상자·적립 여부를 신청서마다 따로 읽지 않음 (rows 순서 유지) */
+export function overtimesFromRows(db: Db, rows: readonly Row[]): OvertimeRequest[] {
+  if (rows.length === 0) return [];
+  const ids = rows.map((r) => toNum(r.id));
+  const placeholders = ids.map(() => "?").join(",");
+  const targets = new Map<number, OvertimeTarget[]>();
+  for (const t of queryAll(
     db,
     `SELECT ot.*, e.deleted AS employee_deleted FROM overtime_targets ot JOIN employees e ON e.id = ot.employee_id
-      WHERE ot.overtime_request_id = ? ORDER BY ot.sort_order, ot.id`,
-    [id],
-  ).map(overtimeTargetFromRow);
-  const accrued = !!queryOne(db, "SELECT 1 AS x FROM leave_grants WHERE overtime_request_id = ? LIMIT 1", [id]);
+      WHERE ot.overtime_request_id IN (${placeholders}) ORDER BY ot.sort_order, ot.id`,
+    ids,
+  )) {
+    const rid = toNum(t.overtime_request_id);
+    const list = targets.get(rid) ?? [];
+    list.push(overtimeTargetFromRow(t));
+    targets.set(rid, list);
+  }
+  const accrued = new Set(
+    queryAll(db, `SELECT DISTINCT overtime_request_id FROM leave_grants WHERE overtime_request_id IN (${placeholders})`, ids).map(
+      (r) => toNum(r.overtime_request_id),
+    ),
+  );
+  return rows.map((r) => overtimeOf(r, targets.get(toNum(r.id)) ?? [], accrued.has(toNum(r.id))));
+}
+
+function overtimeOf(r: Row, targets: OvertimeTarget[], accrued: boolean): OvertimeRequest {
   return {
-    id,
-    kind,
+    id: toNum(r.id),
+    kind: r.kind as OvertimeKind,
     workStartAt: toNullableStr(r.work_start_at),
     workEndAt: toNullableStr(r.work_end_at),
     minutes: toNullableNum(r.minutes),
@@ -305,7 +321,7 @@ export function overtimeFromRow(db: Db, r: Row): OvertimeRequest {
 
 export function getOvertimeRequest(db: Db, id: number): OvertimeRequest | null {
   const r = queryOne(db, "SELECT * FROM overtime_requests WHERE id = ?", [id]);
-  return r ? overtimeFromRow(db, r) : null;
+  return r ? overtimesFromRows(db, [r])[0]! : null;
 }
 
 export function holidayFromRow(r: Row): Holiday {

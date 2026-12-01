@@ -1,7 +1,7 @@
 import { dayMinutesOf, formatPeriod, type RecalcChange } from "@leave-flow/shared";
 import { execute, parseJson, queryAll, toNum, transaction, type Db } from "../db/index.ts";
 import { writeAudit } from "./audit.ts";
-import { byDateJson, itemUsage } from "./leaveUsage.ts";
+import { byDateJson, getClosedDates, itemUsage } from "./leaveUsage.ts";
 
 /**
  * 공휴일·휴무일이 바뀐 뒤, 아직 끝나지 않은 휴가원을 다시 계산.
@@ -26,11 +26,13 @@ export function recalcFutureRequests(
          JOIN leave_requests r ON r.id = i.request_id
          JOIN leave_types t ON t.id = i.leave_type_id
         WHERE r.status = 'active'
-          AND r.id IN (SELECT request_id FROM leave_request_items
-                        GROUP BY request_id HAVING MAX(substr(end_at, 1, 10)) >= ?)
+          AND r.id IN (SELECT request_id FROM leave_request_items WHERE end_at >= ?)
         ORDER BY i.start_at, i.id`,
       [today],
     );
+    // 대상 항목 전체 기간의 휴무일을 한 번에 읽음 (항목마다 읽지 않게)
+    const lastEnd = rows.reduce((m, r) => (String(r.end_at) > m ? String(r.end_at) : m), "");
+    const closed = rows.length ? getClosedDates(db, String(rows[0]!.start_at).slice(0, 10), lastEnd.slice(0, 10)) : new Set<string>();
     const changes: RecalcChange[] = [];
     for (const r of rows) {
       const schedule = {
@@ -40,7 +42,7 @@ export function recalcFutureRequests(
       };
       // 직접 입력한 항목은 합계는 그대로, 연도별·날짜별만 다시 나눔
       const manual = r.manual_minutes == null ? null : toNum(r.manual_minutes);
-      const usage = itemUsage(db, String(r.start_at), String(r.end_at), schedule, manual);
+      const usage = itemUsage(db, String(r.start_at), String(r.end_at), schedule, manual, closed);
       const before = toNum(r.minutes);
       const beforeByYear = String(r.minutes_by_year);
       const afterByYear = JSON.stringify(usage.byYear);

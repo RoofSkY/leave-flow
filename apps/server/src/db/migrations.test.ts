@@ -5,6 +5,25 @@ import { formatPeriod } from "@leave-flow/shared";
 import { describe, expect, it } from "vitest";
 import { execute, openDatabase, queryAll } from "./index.ts";
 
+describe("마이그레이션 v10 lookup_indexes", () => {
+  it("휴가 종류 사용 여부·직원별 대상·끝나지 않은 휴가원 조회가 인덱스를 씀", () => {
+    const db = openDatabase(":memory:");
+    const plan = (sql: string) =>
+      queryAll<{ detail: string }>(db, `EXPLAIN QUERY PLAN ${sql}`, ["1"])
+        .map((r) => r.detail)
+        .join(" / ");
+    expect(plan("SELECT 1 FROM leave_request_items WHERE leave_type_id = ?")).toContain("leave_request_items_type");
+    expect(plan("SELECT 1 FROM leave_grants WHERE leave_type_id = ?")).toContain("leave_grants_type");
+    expect(plan("SELECT 1 FROM opening_balances WHERE leave_type_id = ?")).toContain("opening_balances_type");
+    expect(plan("SELECT leave_type_id FROM leave_type_employees WHERE employee_id = ?")).toContain(
+      "leave_type_employees_employee",
+    );
+    expect(plan("SELECT 1 FROM overtime_targets WHERE employee_id = ?")).toContain("overtime_targets_employee");
+    expect(plan("SELECT request_id FROM leave_request_items WHERE end_at >= ?")).toContain("leave_request_items_end");
+    db.close();
+  });
+});
+
 describe("마이그레이션 v5 reset_auto_holidays", () => {
   it("올해 이후의 자동 등록 공휴일만 지우고 변경 이력을 남김", () => {
     const file = path.join(mkdtempSync(path.join(os.tmpdir(), "leave-flow-migration-")), "leave-flow.db");

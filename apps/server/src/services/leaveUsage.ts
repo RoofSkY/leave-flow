@@ -2,7 +2,7 @@ import { calculateLeaveUsage, type LeaveDayUsage, type LeaveUsage, type WorkSche
 import { parseJson, queryAll, type Db } from "../db/index.ts";
 
 /** 기간 안의 휴무일 (활성 법정공휴일 + 센터 휴무일) */
-function getClosedDates(db: Db, fromDate: string, toDate: string): Set<string> {
+export function getClosedDates(db: Db, fromDate: string, toDate: string): Set<string> {
   const rows = queryAll<{ date: string }>(
     db,
     "SELECT DISTINCT date FROM holidays WHERE active = 1 AND date >= ? AND date <= ?",
@@ -51,15 +51,19 @@ export function withManualMinutes(usage: LeaveUsage, manualMinutes: number, star
   return { minutes: manualMinutes, byYear, byDate };
 }
 
-/** 항목 사용 시간: 직접 입력한 값이 있으면 그 값 (manualMinutes = null 이면 계산값) */
+/**
+ * 항목 사용 시간: 직접 입력한 값이 있으면 그 값 (manualMinutes = null 이면 계산값)
+ * @param closed 휴무일 (여러 항목을 한 번에 계산할 때 미리 읽어 둔 것). 없으면 이 기간만 읽음
+ */
 export function itemUsage(
   db: Db,
   startAt: string,
   endAt: string,
   schedule: WorkSchedule,
   manualMinutes: number | null | undefined,
+  closed: ReadonlySet<string> = getClosedDates(db, startAt.slice(0, 10), endAt.slice(0, 10)),
 ): LeaveUsage {
-  const usage = computeItemUsage(db, startAt, endAt, schedule);
+  const usage = calculateLeaveUsage(startAt, endAt, schedule, closed);
   return manualMinutes == null ? usage : withManualMinutes(usage, manualMinutes, startAt.slice(0, 10));
 }
 

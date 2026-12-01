@@ -1,6 +1,6 @@
 // 휴가원 관리대장 엑셀(.xlsx): 고른 연도의 휴가사용내역·휴가부여내역·잔여내역. 사용자가 준 양식(.dev/2026 휴가원 관리대장.xlsx)의 모양.
 // 모든 시트 A열 소속, B열 구분 (직원의 지금 값), 휴가 종류는 표시 이름. 영구 삭제한 직원은 넣지 않음
-import ExcelJS from "exceljs";
+import type * as ExcelJS from "exceljs";
 import {
   balanceScopeText,
   columnBalances,
@@ -394,7 +394,9 @@ function remainingSheet(wb: ExcelJS.Workbook, db: Db, year: number, today: strin
 
 /** 휴가원 관리대장 엑셀 (year 의 기록. today: 부여 후 기간 소멸의 올해 잔여 기준) */
 export async function buildLedgerWorkbook(db: Db, year: number, today: string): Promise<Buffer> {
-  const wb = new ExcelJS.Workbook();
+  // exceljs 는 크고 엑셀을 받을 때만 쓰므로 그때 불러옴 (서버 시작을 느리게 하지 않게)
+  const { default: Excel } = await import("exceljs");
+  const wb = new Excel.Workbook();
   wb.creator = "leave-flow";
   usageSheet(wb, db, year);
   grantsSheet(wb, db, year);

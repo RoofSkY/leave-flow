@@ -204,20 +204,22 @@ export async function pruneBackups(config: Config, today: string): Promise<strin
   return removed;
 }
 
+/** 백업 파일 목록. 파일 정보는 한꺼번에 요청 (NAS는 하나씩 기다리면 파일이 많을 때 NAS_LIST_TIMEOUT_MS 를 넘김) */
 async function listDir(dir: string, location: BackupFile["location"]): Promise<BackupFile[]> {
   const names = await readdir(dir).catch(() => [] as string[]);
-  const out: BackupFile[] = [];
-  for (const name of names) {
-    const parsed = parseBackupName(name);
-    if (!parsed) continue;
-    try {
-      const s = await stat(path.join(dir, name));
-      if (s.isFile()) out.push({ name, location, size: s.size, modifiedAt: parsed.at });
-    } catch {
-      // 목록을 읽는 사이 지워진 파일
-    }
-  }
-  return out;
+  const files = await Promise.all(
+    names.map(async (name): Promise<BackupFile | null> => {
+      const parsed = parseBackupName(name);
+      if (!parsed) return null;
+      try {
+        const s = await stat(path.join(dir, name));
+        return s.isFile() ? { name, location, size: s.size, modifiedAt: parsed.at } : null;
+      } catch {
+        return null; // 목록을 읽는 사이 지워진 파일
+      }
+    }),
+  );
+  return files.filter((f): f is BackupFile => f !== null);
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
