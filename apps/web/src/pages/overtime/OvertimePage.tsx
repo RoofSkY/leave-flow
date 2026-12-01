@@ -1,15 +1,25 @@
-import { formatHoursMinutes, type OvertimeKind, type OvertimeRequest } from "@leave-flow/shared";
+import { formatHoursMinutes, needsReprint, type OvertimeKind, type OvertimeRequest } from "@leave-flow/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
+  Chip,
+  ChipRow,
   FilterButton,
   FilterPanel,
   FilterSection,
   PickedChips,
+  inOrder,
+  toggle,
   useEmployeeChips,
   usePeriodParams,
 } from "../../components/form/ChipFilter.tsx";
+import {
+  PRINT_FILTERS,
+  PRINT_OPTIONS,
+  printMatches,
+  type PrintFilter,
+} from "../../components/leave/LeaveListFilter.tsx";
 import {
   NO_FILTER,
   filterFromParams,
@@ -47,12 +57,24 @@ export function OvertimePage() {
   const period = usePeriodParams(params, setParams);
   const includeCancelled = params.get("cancelled") === "1";
   const filter = filterFromParams(params);
+  // 출력 상태(?print=, 여러 번): 고른 것 중 하나라도 맞으면 보임 (휴가원 목록과 같은 규칙)
+  const printFilters = PRINT_FILTERS.filter((f) => params.getAll("print").includes(f));
   const setParam = (key: string, value: string | null) =>
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
         if (value === null) next.delete(key);
         else next.set(key, value);
+        return next;
+      },
+      { replace: true },
+    );
+  const setPrintFilters = (values: readonly PrintFilter[]) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("print");
+        for (const v of values) next.append("print", v);
         return next;
       },
       { replace: true },
@@ -151,8 +173,17 @@ export function OvertimePage() {
 
   const all = list.data ?? [];
   // 대상자 중 한 명이라도 맞으면
-  const rows = all.filter((r) => r.targets.some((t) => matches(t.employeeId)));
-  const picked = [...employeeChips.picked, ...period.picked];
+  const rows = all.filter(
+    (r) =>
+      r.targets.some((t) => matches(t.employeeId)) &&
+      (printFilters.length === 0 || printFilters.some((f) => printMatches(r, f))),
+  );
+  const printPicked = PRINT_OPTIONS.filter(([v]) => printFilters.includes(v)).map(([v, label]) => ({
+    key: `p:${v}`,
+    label,
+    remove: () => setPrintFilters(printFilters.filter((x) => x !== v)),
+  }));
+  const picked = [...employeeChips.picked, ...printPicked, ...period.picked];
 
   return (
     <div className="page">
@@ -196,6 +227,19 @@ export function OvertimePage() {
       </div>
       <FilterPanel open={filterOpen} hint="신청서는 대상자 중 한 명이라도 맞으면 보입니다.">
         <FilterSection>{employeeChips.rows}</FilterSection>
+        <FilterSection>
+          <ChipRow label="출력 상태" empty="">
+            {PRINT_OPTIONS.map(([value, label]) => (
+              <Chip
+                key={value}
+                on={printFilters.includes(value)}
+                onClick={() => setPrintFilters(inOrder(PRINT_FILTERS, toggle(printFilters, value)))}
+              >
+                {label}
+              </Chip>
+            ))}
+          </ChipRow>
+        </FilterSection>
         <FilterSection>{period.row}</FilterSection>
       </FilterPanel>
       <PickedChips
@@ -204,6 +248,7 @@ export function OvertimePage() {
           setParams(
             (prev) => {
               const next = withFilterParams(prev, NO_FILTER);
+              next.delete("print");
               next.delete("from");
               next.delete("to");
               return next;
@@ -293,7 +338,19 @@ export function OvertimePage() {
                   <td>
                     <StatusBadge request={r} />
                   </td>
-                  <td className="ot-printed-cell muted">{formatTimestamp(r.lastPrintedAt)}</td>
+                  <td className="ot-printed-cell muted">
+                    {formatTimestamp(r.lastPrintedAt)}
+                    {needsReprint(r) && (
+                      <div>
+                        <Badge
+                          tone="warning"
+                          title="출력한 뒤에 수정·복구되어 출력한 종이와 내용이 다를 수 있습니다. 다시 출력해 결재를 받으세요."
+                        >
+                          다시 출력 필요
+                        </Badge>
+                      </div>
+                    )}
+                  </td>
                   <td>
                     <div className="ot-row-actions">
                       {r.targets.some((t) => t.employeeDeleted) ? (

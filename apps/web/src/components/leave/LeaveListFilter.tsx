@@ -1,4 +1,4 @@
-import type { LeaveType } from "@leave-flow/shared";
+import { needsReprint, type LeaveRequest, type LeaveType } from "@leave-flow/shared";
 import type { ReactNode } from "react";
 import {
   Chip,
@@ -21,14 +21,21 @@ const STATUS_CHIPS: [Exclude<LeaveListStatus, "all">, string][] = [
   ["cancelled", "취소"],
 ];
 
-/** 출력 상태: 중복 선택 (고르지 않음 = 전체) */
+/** 출력 상태: 중복 선택 (고르지 않음 = 전체). 휴가원 목록·시간외근무 목록이 함께 씀 */
 export type PrintFilter = "done" | "none" | "reprint";
 export const PRINT_FILTERS: readonly PrintFilter[] = ["done", "none", "reprint"];
-const PRINT_OPTIONS: [PrintFilter, string][] = [
+export const PRINT_OPTIONS: [PrintFilter, string][] = [
   ["done", "출력 완료"],
   ["none", "출력 안 함"],
   ["reprint", "재출력 필요"],
 ];
+
+/** 문서(휴가원·시간외근무 신청서)가 출력 상태 조건에 맞는지 */
+export function printMatches(r: Pick<LeaveRequest, "status" | "lastPrintedAt" | "updatedAt">, filter: PrintFilter): boolean {
+  if (filter === "done") return !!r.lastPrintedAt && !needsReprint(r);
+  if (filter === "none") return !r.lastPrintedAt;
+  return needsReprint(r);
+}
 
 interface LeaveListFilterProps {
   open: boolean;

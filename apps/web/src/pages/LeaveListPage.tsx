@@ -4,7 +4,7 @@ import { memo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { LeaveDetailModal } from "../components/leave/LeaveDetailModal.tsx";
 import { LeaveEditor, type EditorTarget } from "../components/leave/LeaveEditor.tsx";
-import { LeaveListFilter, PRINT_FILTERS, type PrintFilter } from "../components/leave/LeaveListFilter.tsx";
+import { LeaveListFilter, PRINT_FILTERS, printMatches } from "../components/leave/LeaveListFilter.tsx";
 import { requestPeriods, useLeaveRequests, type LeaveListStatus } from "../components/leave/leaveQueries.ts";
 import {
   NO_FILTER,
@@ -26,12 +26,6 @@ import { FilterButton, usePeriodParams } from "../components/form/ChipFilter.tsx
 import { currentYear, formatDateKo, formatTimestamp } from "../lib/format.ts";
 import { qk, useLeaveTypes } from "../lib/queries.ts";
 import "../components/leave/leave.css";
-
-function printMatches(r: LeaveRequest, filter: PrintFilter): boolean {
-  if (filter === "done") return !!r.lastPrintedAt && !needsReprint(r);
-  if (filter === "none") return !r.lastPrintedAt;
-  return needsReprint(r);
-}
 
 /** 사용 시간 합계 (1일 = 휴가원에 저장된 근무시간 기준) */
 function totalText(r: LeaveRequest): string {

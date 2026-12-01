@@ -1,4 +1,4 @@
-import type { OvertimePrintData } from "@leave-flow/shared";
+import { needsReprint, type OvertimePrintData } from "@leave-flow/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
@@ -76,6 +76,8 @@ export function OvertimePrintPage() {
     // 미제출: 이번 인쇄가 제출 (적립은 저장할 때 이미 함)
     notice = { warn: true, text: "인쇄하면 오늘 날짜로 제출됩니다 (양식의 제출일자)." };
   }
+  // 출력한 뒤에 수정·복구됨 (휴가원 출력 화면과 같은 안내)
+  if (needsReprint(r)) notice = { warn: true, text: `출력한 뒤에 수정되었습니다. 다시 출력해 결재를 받으세요. (${lastPrinted})` };
 
   return (
     <div className="otp-root">
