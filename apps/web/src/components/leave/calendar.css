@@ -342,6 +342,146 @@
   box-shadow: 0 0 0 1px var(--bg);
 }
 
+/* ---------- 연도 보기 (YearView): 열두 달, 달력 너비에 따라 4·3·2·1열 ---------- */
+.lf-year {
+  height: 100%;
+  overflow-y: auto;
+  container-type: inline-size;
+}
+.lf-year-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px 32px;
+  padding: 4px 4px 16px;
+}
+@container (max-width: 900px) {
+  .lf-year-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (max-width: 660px) {
+  .lf-year-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width: 420px) {
+  .lf-year-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.lf-ymonth-title {
+  margin: 0 0 4px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lf-ymonth-title:hover {
+  background: var(--bg-hover);
+}
+.lf-ymonth-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  justify-items: center;
+  row-gap: 2px;
+}
+.lf-ydow {
+  height: 24px;
+  line-height: 24px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.lf-ydow.is-sun {
+  color: var(--holiday);
+}
+.lf-ydow.is-sat {
+  color: var(--saturday);
+}
+.lf-yday {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+button.lf-yday {
+  cursor: pointer;
+}
+button.lf-yday:hover {
+  background: var(--bg-hover);
+}
+.lf-yday.is-sat {
+  color: var(--saturday);
+}
+.lf-yday.is-sun,
+.lf-yday.is-holiday {
+  color: var(--holiday);
+}
+.lf-yday.is-closed {
+  color: var(--warning);
+}
+/* 그 달이 아닌 날 */
+.lf-yday.is-other {
+  color: var(--text-faint);
+}
+/* 축소판·날짜로 이동에서 고른 날: 월 보기와 같이 잠깐 강조 */
+.lf-yday.lf-picked {
+  background: var(--accent-soft);
+}
+.lf-yday.lf-unpicking {
+  animation: lf-unpick 1s ease-out;
+}
+/* 오늘: 축소판과 같은 빨간 둥근 네모 */
+.lf-yday.is-today,
+button.lf-yday.is-today:hover {
+  background: var(--danger);
+  color: var(--text-on-accent);
+  font-weight: 600;
+}
+/* 오늘을 고르면 빨간 네모는 두고 바깥 테두리로 강조 */
+.lf-yday.is-today.lf-picked {
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+.lf-yday.is-today.lf-unpicking {
+  animation: lf-unpick-ring 1s ease-out;
+}
+@keyframes lf-unpick-ring {
+  from {
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+}
+/* 휴가가 있는 날 */
+.lf-yday-dot {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.lf-yday-dot.is-cancelled {
+  opacity: 0.4;
+}
+.lf-yday.is-today .lf-yday-dot {
+  background: var(--text-on-accent);
+}
+
 /* ---------- 옆 패널: 왼쪽 축소판·필터, 오른쪽 단축키·부재자 ---------- */
 .lf-side {
   flex: none;
