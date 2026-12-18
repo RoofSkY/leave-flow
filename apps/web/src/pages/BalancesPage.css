@@ -93,8 +93,7 @@
 .bal-cell.is-negative .bal-remaining {
   color: var(--danger);
 }
-.bal-cell.is-zero .bal-remaining,
-.bal-cell.is-zero .bal-used {
+.bal-cell.is-zero .bal-remaining {
   color: var(--text-faint);
   font-weight: 500;
 }

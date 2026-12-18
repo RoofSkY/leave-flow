@@ -60,6 +60,14 @@
   }
 }
 
+/* 잔여 현황·사용 현황: 소속마다 표 하나 */
+.report-group + .report-group {
+  margin-top: 24px;
+}
+.report-group .section-title {
+  break-after: avoid; /* 인쇄: 소속 이름만 쪽 끝에 남지 않게 */
+}
+
 /* 사용 현황 표 */
 .usage-table th,
 .usage-table td {
@@ -102,12 +110,6 @@
   align-items: center;
   gap: 6px;
   font-weight: 500;
-}
-.usage-department {
-  padding-left: 16px;
-  font-size: 12px;
-  color: var(--text-muted);
-  white-space: nowrap;
 }
 .usage-table td.usage-remaining {
   font-weight: 600;

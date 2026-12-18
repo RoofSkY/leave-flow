@@ -11,8 +11,13 @@ import {
   type LeaveType,
   type UsageReport,
 } from "@leave-flow/shared";
-import { ReportActions, ReportPrintHeader } from "../../components/admin-reports/ReportExport.tsx";
-import "../../components/admin-reports/admin-reports.css";
+import {
+  ReportActions,
+  ReportGroup,
+  ReportPrintHeader,
+  useDepartmentGroups,
+  type UsageRow,
+} from "../../components/admin-reports/ReportExport.tsx";
 import {
   FilterButton,
   FilterPanel,
@@ -45,6 +50,95 @@ function amountsOf(b: BalanceRow | undefined) {
   return { granted, used, remaining: b?.remainingMinutes ?? granted - used };
 }
 
+/** 한 소속의 표: 그 직원들에게 있는 종류만. 부여·사용이 모두 없는 종류는 흐린 "-" 한 칸 */
+function UsageTable({ rows, types, year }: { rows: UsageRow[]; types: LeaveType[]; year: number }) {
+  return (
+    <div className="table-wrap">
+      <table className="table usage-table">
+        <thead>
+          <tr>
+            <th rowSpan={2} className="usage-sticky">
+              직원
+            </th>
+            {types.map((t) => (
+              <th key={t.id} colSpan={t.deducts ? 3 : 1} className="usage-group">
+                <div>{t.name}</div>
+                <div className="usage-type-meta">{typeMeta(t, year)}</div>
+              </th>
+            ))}
+          </tr>
+          <tr>
+            {types.map((t) =>
+              t.deducts ? (
+                [
+                  <th key={`${t.id}-g`} className="num usage-group-start">
+                    부여
+                  </th>,
+                  <th key={`${t.id}-u`} className="num">
+                    사용
+                  </th>,
+                  <th key={`${t.id}-r`} className="num">
+                    잔여
+                  </th>,
+                ]
+              ) : (
+                <th key={`${t.id}-u`} className="num usage-group-start">
+                  사용
+                </th>
+              ),
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ employee, balances }) => {
+            const byType = new Map<number, BalanceRow>(balances.map((b) => [b.leaveTypeId, b]));
+            return (
+              <tr key={employee.id} className={employee.active ? undefined : "inactive"}>
+                <td className="usage-sticky">
+                  {/* 소속은 표 제목에 있음 */}
+                  <div className="usage-employee">
+                    <ColorDot color={employee.color} />
+                    <span className="nowrap">{employee.name}</span>
+                    {!employee.active && <Badge>비활성</Badge>}
+                  </div>
+                </td>
+                {types.map((t) => {
+                  const { granted, used, remaining } = amountsOf(byType.get(t.id));
+                  if (granted === 0 && used === 0 && remaining === 0) {
+                    return (
+                      <td key={t.id} colSpan={t.deducts ? 3 : 1} className="num faint usage-group-start">
+                        -
+                      </td>
+                    );
+                  }
+                  if (!t.deducts) {
+                    return (
+                      <td key={t.id} className="num nowrap usage-group-start">
+                        <Amount minutes={used} dayMinutes={dayMinutesOf(employee)} />
+                      </td>
+                    );
+                  }
+                  return [
+                    <td key={`${t.id}-g`} className="num nowrap usage-group-start">
+                      <Amount minutes={granted} dayMinutes={dayMinutesOf(employee)} />
+                    </td>,
+                    <td key={`${t.id}-u`} className="num nowrap">
+                      <Amount minutes={used} dayMinutes={dayMinutesOf(employee)} />
+                    </td>,
+                    <td key={`${t.id}-r`} className="num nowrap usage-remaining">
+                      <Amount minutes={remaining} dayMinutes={dayMinutesOf(employee)} negative />
+                    </td>,
+                  ];
+                })}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function UsagePage() {
   const [year, setYear] = useState(currentYear);
   const usage = useQuery({
@@ -63,6 +157,8 @@ export function UsagePage() {
   const picked = [...employeeChips.picked, ...typeChips.picked, ...yearFilter.picked];
   const leaveTypes = (report?.leaveTypes ?? []).filter((t) => typeIds.length === 0 || typeIds.includes(t.id));
   const rows = (report?.rows ?? []).filter((r) => matches(r.employee.id));
+  // 소속마다 표 하나. 고른 종류가 하나도 없는 소속은 뺌
+  const groups = useDepartmentGroups(rows, leaveTypes).filter((g) => g.types.length > 0);
   const reportTitle = `${year}년 사용 현황`;
   const reportSubtitle = `출력 ${formatDotDate(localToday())} · 1일 = 직원별 하루 근무시간`;
 
@@ -72,7 +168,7 @@ export function UsagePage() {
         title="사용 현황"
         description="직원별·휴가 종류별 부여·사용·잔여입니다. 연도별 종류는 그 해, 누적 종류는 그 해까지의 합계입니다."
         actions={
-          <ReportActions disabled={!(leaveTypes.length && rows.length)} />
+          <ReportActions disabled={groups.length === 0} />
         }
       />
       <ReportPrintHeader title={reportTitle} subtitle={reportSubtitle} />
@@ -105,84 +201,15 @@ export function UsagePage() {
         <EmptyState title="직원이 없습니다.">
           <Link to="/admin/employees">직원 등록하기</Link>
         </EmptyState>
-      ) : rows.length === 0 || leaveTypes.length === 0 ? (
+      ) : groups.length === 0 ? (
         <EmptyState title="조건에 맞는 사용 현황이 없습니다." />
       ) : (
-        <div className="table-wrap">
-          <table className="table usage-table">
-            <thead>
-              <tr>
-                <th rowSpan={2} className="usage-sticky">
-                  직원
-                </th>
-                {leaveTypes.map((t) => (
-                  <th key={t.id} colSpan={t.deducts ? 3 : 1} className="usage-group">
-                    <div>{t.name}</div>
-                    <div className="usage-type-meta">{typeMeta(t, report.year)}</div>
-                  </th>
-                ))}
-              </tr>
-              <tr>
-                {leaveTypes.map((t) =>
-                  t.deducts ? (
-                    [
-                      <th key={`${t.id}-g`} className="num usage-group-start">
-                        부여
-                      </th>,
-                      <th key={`${t.id}-u`} className="num">
-                        사용
-                      </th>,
-                      <th key={`${t.id}-r`} className="num">
-                        잔여
-                      </th>,
-                    ]
-                  ) : (
-                    <th key={`${t.id}-u`} className="num usage-group-start">
-                      사용
-                    </th>
-                  ),
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(({ employee, balances }) => {
-                const byType = new Map<number, BalanceRow>(balances.map((b) => [b.leaveTypeId, b]));
-                return (
-                  <tr key={employee.id} className={employee.active ? undefined : "inactive"}>
-                    <td className="usage-sticky">
-                      <div className="usage-employee">
-                        <ColorDot color={employee.color} />
-                        <span className="nowrap">{employee.name}</span>
-                        {!employee.active && <Badge>비활성</Badge>}
-                      </div>
-                      {employee.department && <div className="usage-department">{employee.department}</div>}
-                    </td>
-                    {leaveTypes.map((t) => {
-                      const { granted, used, remaining } = amountsOf(byType.get(t.id));
-                      if (!t.deducts) {
-                        return (
-                          <td key={t.id} className="num nowrap usage-group-start">
-                            <Amount minutes={used} dayMinutes={dayMinutesOf(employee)} />
-                          </td>
-                        );
-                      }
-                      return [
-                        <td key={`${t.id}-g`} className="num nowrap usage-group-start">
-                          <Amount minutes={granted} dayMinutes={dayMinutesOf(employee)} />
-                        </td>,
-                        <td key={`${t.id}-u`} className="num nowrap">
-                          <Amount minutes={used} dayMinutes={dayMinutesOf(employee)} />
-                        </td>,
-                        <td key={`${t.id}-r`} className="num nowrap usage-remaining">
-                          <Amount minutes={remaining} dayMinutes={dayMinutesOf(employee)} negative />
-                        </td>,
-                      ];
-                    })}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div>
+          {groups.map((g) => (
+            <ReportGroup key={g.department} department={g.department}>
+              <UsageTable rows={g.rows} types={g.types} year={report.year} />
+            </ReportGroup>
+          ))}
         </div>
       )}
     </div>

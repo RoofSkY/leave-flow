@@ -1,4 +1,8 @@
+import type { ReactNode } from "react";
+import type { LeaveType, UsageReport } from "@leave-flow/shared";
+import { useDepartments } from "../../lib/queries.ts";
 import { Button } from "../ui/index.tsx";
+import "./admin-reports.css";
 
 /**
  * 이 화면이 열려 있을 때만 적용되는 인쇄 규칙: A4 가로, 메뉴·도구줄 숨김, 표 전체가 나오게 스크롤·고정 칸 해제.
@@ -30,6 +34,39 @@ export function ReportActions({ disabled }: { disabled: boolean }) {
         인쇄
       </Button>
     </>
+  );
+}
+
+export type UsageRow = UsageReport["rows"][number];
+
+/**
+ * 잔여 현황·사용 현황: 소속마다 표 하나 (소속 순서대로, 목록에 없는 소속·소속 없음은 뒤에).
+ * types = 그 표 직원들에게 있는 종류만 (적용 대상이거나 기록이 있는 종류, leaveTypes 순서)
+ */
+export function useDepartmentGroups(rows: UsageRow[], leaveTypes: LeaveType[]) {
+  const departments = useDepartments();
+  const order = new Map((departments.data ?? []).map((d, i) => [d.name, i]));
+  const orderOf = (department: string) => order.get(department) ?? order.size;
+  const groups: { department: string; rows: UsageRow[]; types: LeaveType[] }[] = [];
+  for (const r of rows) {
+    const group = groups.find((g) => g.department === r.employee.department);
+    if (group) group.rows.push(r);
+    else groups.push({ department: r.employee.department, rows: [r], types: [] });
+  }
+  for (const g of groups) {
+    const ids = new Set(g.rows.flatMap((r) => r.balances.map((b) => b.leaveTypeId)));
+    g.types = leaveTypes.filter((t) => ids.has(t.id));
+  }
+  return groups.sort((a, b) => orderOf(a.department) - orderOf(b.department));
+}
+
+/** 소속 하나: 소속 이름 + 그 표 */
+export function ReportGroup({ department, children }: { department: string; children: ReactNode }) {
+  return (
+    <section className="report-group">
+      <h2 className="section-title">{department || "소속 없음"}</h2>
+      {children}
+    </section>
   );
 }
 
