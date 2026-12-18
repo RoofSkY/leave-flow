@@ -12,6 +12,7 @@ import type { AppContext } from "../context.ts";
 import { execute, queryOne, toNum, transaction, type Db } from "../db/index.ts";
 import { badRequest, conflict, notFound } from "../lib/errors.ts";
 import { writeAudit } from "./audit.ts";
+import { adminAccountBlock } from "./auth.ts";
 import { createBackup } from "./backup.ts";
 import { describeRequest } from "./leaveRequests.ts";
 import { getEmployee, getLeaveRequest, getLeaveType } from "./queries.ts";
@@ -30,7 +31,8 @@ export function employeeDeleteCheck(db: Db, e: Employee): DeleteCheck {
     grants: count(db, "SELECT COUNT(*) AS n FROM leave_grants WHERE employee_id = ?", e.id),
     openingBalances: count(db, "SELECT COUNT(*) AS n FROM opening_balances WHERE employee_id = ?", e.id),
     balanceKept: leaveRequests > 0,
-    blockedReason: e.active ? "활성 직원은 삭제할 수 없습니다. 먼저 비활성화하세요." : null,
+    // 관리자 권한이 있는 계정과 연결된 직원은 권한을 먼저 빼야 함 (이 규칙 전에 비활성화된 직원)
+    blockedReason: e.active ? "활성 직원은 삭제할 수 없습니다. 먼저 비활성화하세요." : adminAccountBlock(db, e.id),
   };
 }
 

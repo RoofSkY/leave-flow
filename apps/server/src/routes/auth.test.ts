@@ -389,6 +389,37 @@ describe("권한", () => {
     expect(res.statusCode).toBe(204);
     expect(queryOne(t.db, "SELECT 1 FROM members WHERE login_id = 'del'")).toBeUndefined();
   });
+
+  it("관리자 권한이 있는 계정과 연결된 직원은 권한을 먼저 빼야 비활성화·영구 삭제할 수 있음", async () => {
+    const t = await createTestApp();
+    const lee = insertEmployee(t.db, { name: "이관리" });
+    const kim = insertEmployee(t.db, { name: "김관리" });
+    const leeMember = insertMember(t.db, { loginId: "lee", employeeId: lee, isAdmin: true });
+    const kimMember = insertMember(t.db, { loginId: "kim", employeeId: kim, isAdmin: true });
+    const leeCookie = loginCookie(t.db, leeMember);
+    const deactivate = (id: number, cookie?: string) =>
+      t.app.inject({ method: "POST", url: `/api/employees/${id}/deactivate`, headers: cookie ? { cookie } : {} });
+
+    // 다른 관리자 계정·본인과 연결된 직원은 비활성화할 수 없고, admin 도 권한을 먼저 빼야 함
+    const other = await deactivate(kim, leeCookie);
+    expect(other.statusCode).toBe(409);
+    expect(other.json().error).toBe(
+      "kim 계정에 관리자 권한이 있어 비활성화·삭제할 수 없습니다. 관리 → 회원에서 관리자 권한을 먼저 빼세요 (admin 계정만 뺄 수 있습니다).",
+    );
+    expect((await deactivate(lee, leeCookie)).json().error).toContain("lee 계정에 관리자 권한이 있어");
+    expect((await deactivate(kim)).statusCode).toBe(409);
+    await t.app.inject({ method: "PUT", url: `/api/members/${kimMember}/admin`, payload: { isAdmin: false } });
+    expect((await deactivate(kim, leeCookie)).statusCode).toBe(200);
+
+    // 이 규칙 전에 비활성화된 직원도 영구 삭제는 권한을 먼저 빼야 함
+    const old = insertEmployee(t.db, { name: "예전 관리자", active: false });
+    insertMember(t.db, { loginId: "old", employeeId: old, isAdmin: true });
+    const check = await t.app.inject({ url: `/api/employees/${old}/delete-check` });
+    expect(check.json().blockedReason).toContain("old 계정에 관리자 권한이 있어");
+    const del = await t.app.inject({ method: "POST", url: `/api/employees/${old}/delete`, payload: {} });
+    expect(del.statusCode).toBe(409);
+    expect(queryOne(t.db, "SELECT 1 FROM members WHERE login_id = 'old'")).toBeDefined();
+  });
 });
 
 describe("회원 관리", () => {

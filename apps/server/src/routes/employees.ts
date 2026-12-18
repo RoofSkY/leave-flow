@@ -5,6 +5,7 @@ import { execute, fromBool, transaction } from "../db/index.ts";
 import { badRequest, conflict, notFound } from "../lib/errors.ts";
 import { clientIp, parseId, parseInput, queryBool } from "../lib/http.ts";
 import { writeAudit } from "../services/audit.ts";
+import { adminAccountBlock } from "../services/auth.ts";
 import { assertNoDisplayNameOverlap } from "../services/displayNames.ts";
 import { deleteEmployee, employeeDeleteCheck } from "../services/purge.ts";
 import { getEmployee, listEmployees } from "../services/queries.ts";
@@ -154,6 +155,8 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
       if (before.active === active) {
         throw conflict(active ? "이미 활성 상태인 직원입니다." : "이미 비활성화된 직원입니다.");
       }
+      const blocked = active ? null : adminAccountBlock(db, id);
+      if (blocked) throw conflict(blocked);
       const now = ctx.now();
       execute(db, "UPDATE employees SET active = ?, updated_at = ? WHERE id = ?", [fromBool(active), now, id]);
       if (active) assertNoDisplayNameOverlap(db);

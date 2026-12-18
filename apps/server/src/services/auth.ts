@@ -50,6 +50,19 @@ export function assertLoginIdAvailable(db: Db, loginId: string, self: { id: numb
   }
 }
 
+/**
+ * 직원을 비활성화·영구 삭제할 수 없는 이유: 관리자 권한이 있는 계정과 연결돼 있으면 권한을 먼저 빼야 함.
+ * 권한은 admin 계정만 빼므로, 다른 관리자가 직원 화면에서 관리자 계정을 막거나 지우지 못함 (본인도 마찬가지)
+ */
+export function adminAccountBlock(db: Db, employeeId: number): string | null {
+  const m = queryOne<{ login_id: string }>(db, "SELECT login_id FROM members WHERE employee_id = ? AND is_admin = 1", [
+    employeeId,
+  ]);
+  return m
+    ? `${m.login_id} 계정에 관리자 권한이 있어 비활성화·삭제할 수 없습니다. 관리 → 회원에서 관리자 권한을 먼저 빼세요 (admin 계정만 뺄 수 있습니다).`
+    : null;
+}
+
 /** members 행 + 연결된 직원(e.name, e.active, e.deleted)으로 로그인 가능 여부 */
 export function loginBlockedReason(r: Row): string | null {
   if (r.employee_id !== null && (Number(r.employee_active) !== 1 || Number(r.employee_deleted) !== 0)) {
