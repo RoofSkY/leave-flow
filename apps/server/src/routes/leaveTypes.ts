@@ -6,7 +6,7 @@ import { badRequest, conflict, notFound } from "../lib/errors.ts";
 import { clientIp, parseId, parseInput, queryBool } from "../lib/http.ts";
 import { writeAudit } from "../services/audit.ts";
 import { assertNoDisplayNameOverlap } from "../services/displayNames.ts";
-import { deleteLeaveType, leaveTypeDeleteCheck } from "../services/purge.ts";
+import { cleanupDeletedRows, deleteLeaveType, leaveTypeDeleteCheck } from "../services/purge.ts";
 import { getLeaveType, listLeaveTypes } from "../services/queries.ts";
 import { saveSortOrder } from "../services/sortOrder.ts";
 import { categoryExists } from "./categories.ts";
@@ -55,6 +55,8 @@ function saveTargets(ctx: AppContext, leaveTypeId: number, target: LeaveTypeTarg
        ${target === null ? "" : "AND employee_id NOT IN (SELECT id FROM employees WHERE deleted = 1)"}`,
     [leaveTypeId],
   );
+  // 전체 직원이면 영구 삭제된 직원의 행도 지웠으므로, 그 행 때문에 번호만 남겨 둔 직원도 정리
+  if (target === null) cleanupDeletedRows(ctx.db);
   for (const employeeId of target?.employeeIds ?? []) {
     if (!queryOne(ctx.db, "SELECT id FROM employees WHERE id = ? AND deleted = 0", [employeeId])) {
       throw badRequest("적용 대상 직원을 찾을 수 없습니다.");

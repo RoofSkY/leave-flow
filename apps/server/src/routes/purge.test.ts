@@ -1,4 +1,12 @@
-import type { DeleteCheck, LeavePrintData, LeaveRequest, LeaveSaveResult, OvertimeRequest } from "@leave-flow/shared";
+import type {
+  BalanceRow,
+  DeleteCheck,
+  LeavePrintData,
+  LeaveRequest,
+  LeaveSaveResult,
+  LeaveType,
+  OvertimeRequest,
+} from "@leave-flow/shared";
 import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { execute, queryAll, queryOne } from "../db/index.ts";
@@ -200,6 +208,56 @@ describe("직원 영구 삭제", () => {
   });
 });
 
+describe("직원 영구 삭제: 적용 대상", () => {
+  it("기록이 없는 직원만 고른 종류는 그 직원을 지워도 전체 직원 종류가 되지 않음 (대상 행과 직원 번호를 남김)", async () => {
+    const t = await setup();
+    execute(t.db, "INSERT INTO leave_type_employees (leave_type_id, employee_id) VALUES (?, ?)", [t.sick, t.hong]);
+    await deactivate(t, "employees", t.hong);
+    expect((await inject(t, "POST", `/api/employees/${t.hong}/delete`)).statusCode).toBe(204);
+    expect(backups(t)).toEqual([]);
+    expect(queryOne(t.db, "SELECT name, emergency_contact, deleted FROM employees WHERE id = ?", [t.hong])).toEqual({
+      name: "",
+      emergency_contact: "",
+      deleted: 1,
+    });
+    const types = (await inject(t, "GET", "/api/leave-types?includeInactive=1")).json<LeaveType[]>();
+    expect(types.find((x) => x.id === t.sick)!.target).toEqual({ departments: [], categories: [], employeeIds: [] });
+    // 다른 직원의 잔여(휴가원 작성·양식)에 나오지 않음
+    const balances = (await inject(t, "GET", `/api/balances?employeeId=${t.kim}`)).json<BalanceRow[]>();
+    expect(balances.map((b) => b.leaveTypeId)).toEqual([t.annual]);
+    expect((await inject(t, "GET", "/api/employees?includeInactive=1")).json<{ id: number }[]>().map((e) => e.id)).toEqual([
+      t.kim,
+    ]);
+    expect(deleteAudits(t)).toEqual([{ entity: "employee", summary: "홍길동 직원 영구 삭제" }]);
+  });
+
+  it("남겨 둔 적용 대상 행이 없어지면(전체 직원으로 저장, 종류 영구 삭제) 번호만 남은 직원 행도 지움", async () => {
+    const t = await setup();
+    const row = (id: number) => queryOne(t.db, "SELECT id FROM employees WHERE id = ?", [id]);
+    execute(t.db, "INSERT INTO leave_type_employees (leave_type_id, employee_id) VALUES (?, ?)", [t.sick, t.hong]);
+    await deactivate(t, "employees", t.hong);
+    expect((await inject(t, "POST", `/api/employees/${t.hong}/delete`)).statusCode).toBe(204);
+    expect(row(t.hong)).toBeDefined();
+    const all = await inject(t, "PUT", `/api/leave-types/${t.sick}`, {
+      name: "병가",
+      deducts: true,
+      balanceMode: "yearly",
+      sortOrder: 2,
+      target: null,
+    });
+    expect(all.statusCode).toBe(200);
+    expect(row(t.hong)).toBeUndefined();
+
+    execute(t.db, "INSERT INTO leave_type_employees (leave_type_id, employee_id) VALUES (?, ?)", [t.sick, t.kim]);
+    await deactivate(t, "employees", t.kim);
+    expect((await inject(t, "POST", `/api/employees/${t.kim}/delete`)).statusCode).toBe(204);
+    expect(row(t.kim)).toBeDefined();
+    await deactivate(t, "leave-types", t.sick);
+    expect((await inject(t, "POST", `/api/leave-types/${t.sick}/delete`)).statusCode).toBe(204);
+    expect(row(t.kim)).toBeUndefined();
+  });
+});
+
 describe("휴가 종류 영구 삭제", () => {
   it("기록이 없으면 행을 지움, 활성은 409", async () => {
     const t = await setup();
@@ -295,22 +353,37 @@ describe("휴가원 영구 삭제", () => {
     expect((await inject(t, "POST", `/api/leave-requests/${request.id}/delete`)).statusCode).toBe(404);
   });
 
-  it("삭제된 직원의 휴가원은 신청 상태여도 삭제, 마지막 휴가원이면 숨겨 둔 기록과 직원 행도 정리", async () => {
+  it("삭제된 직원의 휴가원은 신청 상태여도 삭제, 마지막 휴가원이면 숨겨 둔 부여·기존 잔여와 직원 행도 정리 (적용 대상 행이 있으면 그 행과 번호는 남김)", async () => {
     const t = await setup();
     insertGrant(t.db, { employeeId: t.hong, leaveTypeId: t.annual, grantDate: "2026-01-01", minutes: 480 });
+    insertGrant(t.db, { employeeId: t.kim, leaveTypeId: t.annual, grantDate: "2026-01-01", minutes: 480 });
     execute(t.db, "INSERT INTO leave_type_employees (leave_type_id, employee_id) VALUES (?, ?)", [t.sick, t.hong]);
     const first = await createLeave(t, t.hong, t.annual, "2026-10-26");
     const second = await createLeave(t, t.hong, t.annual, "2026-10-27");
-    await deactivate(t, "employees", t.hong);
-    await inject(t, "POST", `/api/employees/${t.hong}/delete`, { confirmName: "홍길동" });
+    const kimLeave = await createLeave(t, t.kim, t.annual, "2026-10-28");
+    for (const [id, name] of [
+      [t.hong, "홍길동"],
+      [t.kim, "김철수"],
+    ] as const) {
+      await deactivate(t, "employees", id);
+      expect((await inject(t, "POST", `/api/employees/${id}/delete`, { confirmName: name })).statusCode).toBe(204);
+    }
 
     expect((await inject(t, "POST", `/api/leave-requests/${first.id}/delete`)).statusCode).toBe(204);
     // 남은 휴가원이 있으므로 보관한 기록은 그대로
-    expect(queryAll(t.db, "SELECT * FROM leave_grants")).toHaveLength(1);
+    expect(queryAll(t.db, "SELECT * FROM leave_grants WHERE employee_id = ?", [t.hong])).toHaveLength(1);
     expect((await inject(t, "POST", `/api/leave-requests/${second.id}/delete`)).statusCode).toBe(204);
+    expect(queryAll(t.db, "SELECT * FROM leave_grants WHERE employee_id = ?", [t.hong])).toEqual([]);
+    // 적용 대상 행은 남김 (지우면 홍길동만 고른 병가가 전체 직원 종류가 됨) → 직원 번호도 남김
+    expect(queryAll(t.db, "SELECT * FROM leave_type_employees")).toEqual([{ leave_type_id: t.sick, employee_id: t.hong }]);
+    expect(queryOne(t.db, "SELECT deleted FROM employees WHERE id = ?", [t.hong])).toEqual({ deleted: 1 });
+    const types = (await inject(t, "GET", "/api/leave-types?includeInactive=1")).json<LeaveType[]>();
+    expect(types.find((x) => x.id === t.sick)!.target).toEqual({ departments: [], categories: [], employeeIds: [] });
+    // 적용 대상 행이 없으면 직원 행도 지움
+    expect((await inject(t, "POST", `/api/leave-requests/${kimLeave.id}/delete`)).statusCode).toBe(204);
     expect(queryAll(t.db, "SELECT * FROM leave_grants")).toEqual([]);
-    expect(queryAll(t.db, "SELECT * FROM leave_type_employees")).toEqual([]);
-    expect(queryOne(t.db, "SELECT id FROM employees WHERE id = ?", [t.hong])).toBeUndefined();
+    expect(queryOne(t.db, "SELECT id FROM employees WHERE id = ?", [t.kim])).toBeUndefined();
+    expect(queryOne(t.db, "SELECT deleted FROM employees WHERE id = ?", [t.hong])).toEqual({ deleted: 1 });
   });
 
   it("삭제된 휴가 종류는 그 종류 항목이 든 마지막 휴가원을 지우면 행도 정리", async () => {

@@ -3,8 +3,10 @@
 // - 남길 문서가 없으면 행을 지움
 // - 남길 문서가 있으면 번호만 남기고(deleted = 1) 직원은 이름·연락처를 비움. 목록·선택·잔여 어디에도 나오지 않음
 //   (소속·구분은 휴가 종류 적용 대상 판단에 쓰므로 남김)
-// 부여 내역·기존 잔여·적용 대상은 함께 지운다. 단 휴가원이 남는 직원의 부여 내역·기존 잔여·적용 대상은
+// 부여 내역·기존 잔여는 함께 지운다. 단 휴가원이 남는 직원의 부여 내역·기존 잔여는
 // 그 휴가원의 휴가현황을 그대로 보이도록 숨겨 보관한다(관리 화면·엑셀에 나오지 않음).
+// 직원의 적용 대상 행은 지우지 않고 숨겨 보관한다(지우면 그 직원만 고른 종류가 전체 직원 종류가 됨).
+// 그래서 적용 대상 행이 있는 직원은 남길 문서가 없어도 번호를 남김 (그 행이 없어지면 함께 지움).
 import type { DeleteCheck, Employee, LeaveType } from "@leave-flow/shared";
 import type { AppContext } from "../context.ts";
 import { execute, queryOne, toNum, transaction, type Db } from "../db/index.ts";
@@ -106,9 +108,9 @@ export async function deleteEmployee(ctx: AppContext, ip: string, id: number, co
     if (!check.balanceKept) {
       execute(db, "DELETE FROM leave_grants WHERE employee_id = ?", [id]);
       execute(db, "DELETE FROM opening_balances WHERE employee_id = ?", [id]);
-      execute(db, "DELETE FROM leave_type_employees WHERE employee_id = ?", [id]);
     }
-    const keepRow = check.leaveRequests + check.overtimeRequests > 0;
+    const targetRows = count(db, "SELECT COUNT(*) AS n FROM leave_type_employees WHERE employee_id = ?", id);
+    const keepRow = check.leaveRequests + check.overtimeRequests + targetRows > 0;
     const now = ctx.now();
     if (keepRow) {
       execute(
@@ -160,6 +162,8 @@ export async function deleteLeaveType(ctx: AppContext, ip: string, id: number, c
     } else {
       execute(db, "DELETE FROM leave_types WHERE id = ?", [id]);
     }
+    // 이 종류의 적용 대상 행 때문에 번호만 남겨 둔 직원도 정리
+    cleanupDeletedRows(db);
     const detail = recordsText(check);
     writeAudit(
       db,
@@ -215,16 +219,23 @@ export async function deleteLeaveRequest(ctx: AppContext, ip: string, id: number
 }
 
 /**
- * 휴가원이 지워져 더 이상 가리키는 문서가 없는 "번호만 남은" 직원·휴가 종류 정리.
- * - 휴가원이 없는 삭제된 직원: 휴가현황용으로 숨겨 둔 부여·기존 잔여·적용 대상을 지움. 시간외근무 신청서도 없으면 행도 지움
+ * 휴가원·적용 대상 행이 지워져 더 이상 가리키는 것이 없는 "번호만 남은" 직원·휴가 종류 정리.
+ * 휴가원 영구 삭제, 휴가 종류 영구 삭제, 적용 대상을 전체 직원으로 저장할 때 부름.
+ * - 휴가원이 없는 삭제된 직원: 휴가현황용으로 숨겨 둔 부여·기존 잔여를 지움. 시간외근무 신청서·적용 대상 행도 없으면 행도 지움
+ *   (적용 대상 행은 남김: 지우면 그 직원만 고른 종류가 전체 직원 종류가 됨)
  * - 휴가원 항목이 없는 삭제된 휴가 종류: 행을 지움 (부여·기존 잔여는 삭제할 때 이미 지움)
  */
-function cleanupDeletedRows(db: Db): void {
+export function cleanupDeletedRows(db: Db): void {
   const unused = "deleted = 1 AND id NOT IN (SELECT employee_id FROM leave_requests)";
-  for (const table of ["leave_grants", "opening_balances", "leave_type_employees"]) {
+  for (const table of ["leave_grants", "opening_balances"]) {
     execute(db, `DELETE FROM ${table} WHERE employee_id IN (SELECT id FROM employees WHERE ${unused})`);
   }
-  execute(db, `DELETE FROM employees WHERE ${unused} AND id NOT IN (SELECT employee_id FROM overtime_targets)`);
+  execute(
+    db,
+    `DELETE FROM employees WHERE ${unused}
+       AND id NOT IN (SELECT employee_id FROM overtime_targets)
+       AND id NOT IN (SELECT employee_id FROM leave_type_employees)`,
+  );
   execute(
     db,
     `DELETE FROM leave_types WHERE deleted = 1
