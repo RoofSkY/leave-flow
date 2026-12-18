@@ -15,6 +15,7 @@
 ## 로그
 
 - `<설치 폴더>\logs\server-YYYYMMDD.log`: 서버·launcher 기록 (30일 보관)
+- `<설치 폴더>\logs\admin-reset.log`: 트레이 **admin 계정 초기화…**가 실패한 이유
 - 관리 → **변경 이력**: 데이터 변경과 백업·복구·업데이트 기록
 
 ## NAS 백업 오류

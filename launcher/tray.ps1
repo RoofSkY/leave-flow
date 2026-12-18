@@ -99,7 +99,15 @@ function Reset-AdminAccount {
     Show-Error "관리자 권한이 없어 admin 계정을 초기화하지 않았습니다."
     return
   }
-  if ($proc.ExitCode -ne 0) { Show-Error "admin 계정을 초기화하지 못했습니다 (종료 코드 $($proc.ExitCode))."; return }
+  # 종료 코드는 server.mjs 쪽(apps/server/src/adminReset.ts 의 RESET_EXIT)과 맞출 것
+  $failure = switch ($proc.ExitCode) {
+    0 { $null }
+    2 { "DB 파일을 찾을 수 없어 admin 계정을 초기화하지 못했습니다.`n설치 폴더를 확인하세요: $InstallDir" }
+    3 { "서버가 DB를 쓰는 중이라 admin 계정을 초기화하지 못했습니다.`n잠시 후 다시 시도하세요." }
+    4 { "DB에 admin 계정이 없어 초기화하지 못했습니다." }
+    default { "admin 계정을 초기화하지 못했습니다 (종료 코드 $($proc.ExitCode)).`n오류 내용: $InstallDir\logs\admin-reset.log" }
+  }
+  if ($failure) { Show-Error $failure; return }
   [void][System.Windows.Forms.MessageBox]::Show(
     "admin 계정을 초기화했습니다.`n아이디 admin, 비밀번호 admin 으로 로그인해 바로 새 비밀번호를 정하세요.",
     $Title, "OK", "Information")

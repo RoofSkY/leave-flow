@@ -121,12 +121,12 @@ export function deleteMemberSessions(db: Db, memberId: number, keepToken?: strin
 
 /**
  * 서버 PC 트레이 메뉴 "admin 계정 초기화": admin 계정을 처음 상태로 (아이디·비밀번호 admin, 다음 로그인 때 비밀번호를 바꿔야 함).
- * admin 계정으로 로그인 중이던 것은 모두 끊음. now = "YYYY-MM-DD HH:MM:SS"
+ * admin 계정으로 로그인 중이던 것은 모두 끊음. now = "YYYY-MM-DD HH:MM:SS". admin 계정이 없으면 false
  */
-export function resetSuperAccount(db: Db, now: string): void {
-  transaction(db, () => {
+export function resetSuperAccount(db: Db, now: string): boolean {
+  return transaction(db, () => {
     const row = queryOne<{ id: number; login_id: string }>(db, "SELECT id, login_id FROM members WHERE is_super = 1");
-    if (!row) throw new Error("admin 계정이 없습니다.");
+    if (!row) return false;
     execute(
       db,
       "UPDATE members SET login_id = ?, password_hash = ?, must_change_password = 1, updated_at = ? WHERE id = ?",
@@ -140,6 +140,7 @@ export function resetSuperAccount(db: Db, now: string): void {
       { entity: "member", entityId: row.id, action: "update", summary: `admin 계정 초기화 (서버 PC 트레이 메뉴${renamed})` },
       now,
     );
+    return true;
   });
 }
 

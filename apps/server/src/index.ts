@@ -1,12 +1,11 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { localTimestamp } from "@leave-flow/shared";
+import { runAdminReset } from "./adminReset.ts";
 import { buildApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
 import { createContext } from "./context.ts";
 import { openDatabase } from "./db/index.ts";
-import { resetSuperAccount } from "./services/auth.ts";
 import { applyPendingRestore, startBackupScheduler } from "./services/backup.ts";
 import { importGoogleHolidaysOnStart } from "./services/googleHolidays.ts";
 import { startUpdateScheduler } from "./services/updater.ts";
@@ -17,18 +16,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const webCandidates = [path.join(here, "web"), path.resolve(here, "../../web/dist")];
 const defaultWebDir = webCandidates.find((d) => existsSync(path.join(d, "index.html"))) ?? null;
 
-// 트레이 메뉴 "admin 계정 초기화": server.mjs --reset-admin-account <설치 폴더> 를 관리자 권한으로 따로 실행.
-// 켜져 있는 서버와 같은 DB 를 바꾸고 끝남 (관리자 권한으로 실행하면 LEAVE_FLOW_HOME·작업 폴더가 넘어오지 않아 설치 폴더를 받음)
+// 트레이 메뉴 "admin 계정 초기화": server.mjs --reset-admin-account <설치 폴더> (adminReset.ts). 서버는 띄우지 않고 끝남
 const resetAt = process.argv.indexOf("--reset-admin-account");
-if (resetAt !== -1) {
-  const { dbPath } = loadConfig({ ...process.env, LEAVE_FLOW_HOME: process.argv[resetAt + 1] ?? "" });
-  // 엉뚱한 폴더에 새 DB 를 만들지 않게
-  if (!existsSync(dbPath)) throw new Error(`DB 파일이 없습니다: ${dbPath}`);
-  const resetDb = openDatabase(dbPath);
-  resetSuperAccount(resetDb, localTimestamp());
-  resetDb.close();
-  process.exit(0);
-}
+if (resetAt !== -1) process.exit(runAdminReset(process.argv[resetAt + 1] ?? ""));
 
 const config = loadConfig(process.env, { webDir: defaultWebDir });
 const restored = applyPendingRestore(config);
