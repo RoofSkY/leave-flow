@@ -3,7 +3,58 @@ import os from "node:os";
 import path from "node:path";
 import { formatPeriod } from "@leave-flow/shared";
 import { describe, expect, it } from "vitest";
+import { getLeaveRequest } from "../services/queries.ts";
+import { insertEmployee, insertGrant, insertLeaveType } from "../testing.ts";
 import { execute, openDatabase, queryAll } from "./index.ts";
+
+describe("마이그레이션 v11 print_snapshot", () => {
+  it("출력한 휴가원의 숫자를 지금 계산 그대로 저장 (사용 시간은 바꾸지 않음), 그 뒤 숫자가 바뀌면 휴가현황 바뀜", () => {
+    const file = path.join(mkdtempSync(path.join(os.tmpdir(), "leave-flow-migration-")), "leave-flow.db");
+    let db = openDatabase(file);
+    const hong = insertEmployee(db, { name: "홍길동" }); // 10:00~19:00
+    const annual = insertLeaveType(db, { name: "연차" });
+    insertGrant(db, { employeeId: hong, leaveTypeId: annual, grantDate: "2026-01-01", minutes: 15 * 480 });
+    const request = (printed: boolean) =>
+      execute(
+        db,
+        `INSERT INTO leave_requests (employee_id, employee_name, department, applied_on, work_days, work_start, work_end,
+           last_printed_at, created_at, updated_at)
+         VALUES (?, '홍길동', '', '2026-10-01', '[1,2,3,4,5]', '10:00', '19:00', ?, '2026-10-01 09:00:00', '2026-10-01 09:00:00')`,
+        [hong, printed ? "2026-10-01 10:00:00" : null],
+      ).lastInsertRowid;
+    const item = (requestId: number, startAt: string, endAt: string, minutes: number) =>
+      execute(
+        db,
+        `INSERT INTO leave_request_items (request_id, leave_type_id, start_at, end_at, minutes, minutes_by_year, minutes_by_date)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [requestId, annual, startAt, endAt, minutes, JSON.stringify({ "2026": minutes }), JSON.stringify({ [startAt.slice(0, 10)]: minutes })],
+      );
+    const a = request(true);
+    item(a, "2026-10-05T15:00", "2026-10-05T19:00", 240);
+    const b = request(true);
+    item(b, "2026-10-08T10:00", "2026-10-08T19:00", 480);
+    const c = request(false);
+    item(c, "2026-10-09T10:00", "2026-10-09T12:00", 120);
+
+    // v10 까지만 적용된 DB처럼 만든 뒤 다시 열어 v11 을 적용
+    db.exec("ALTER TABLE leave_requests DROP COLUMN print_snapshot");
+    execute(db, "DELETE FROM schema_migrations WHERE version = 11");
+    db.close();
+    db = openDatabase(file);
+    try {
+      expect(queryAll(db, "SELECT minutes FROM leave_request_items ORDER BY id").map((r) => r.minutes)).toEqual([240, 480, 120]);
+      expect(queryAll(db, "SELECT id FROM leave_requests WHERE print_snapshot IS NOT NULL").map((r) => r.id)).toEqual([a, b]);
+      expect(getLeaveRequest(db, a)).toMatchObject({ printChanged: false, updatedAt: "2026-10-01 09:00:00" });
+      expect(getLeaveRequest(db, b)?.printChanged).toBe(false);
+      expect(queryAll(db, "SELECT id FROM audit_logs")).toEqual([]);
+      // 먼저 낸 a를 취소하면 b 양식의 휴가현황 숫자가 달라짐
+      execute(db, "UPDATE leave_requests SET status = 'cancelled' WHERE id = ?", [a]);
+      expect(getLeaveRequest(db, b)?.printChanged).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+});
 
 describe("마이그레이션 v10 lookup_indexes", () => {
   it("휴가 종류 사용 여부·직원별 대상·끝나지 않은 휴가원 조회가 인덱스를 씀", () => {

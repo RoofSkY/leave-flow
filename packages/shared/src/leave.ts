@@ -281,6 +281,7 @@ export function daysHoursToMinutes(days: number, hours: number, dayMinutes: numb
 /**
  * 출력한 뒤에 휴가원을 수정하거나 복구해서 출력한 종이(서명본)와 내용이 다를 수 있음 → 다시 출력해야 함.
  * 공휴일·휴무일 변경에 따른 자동 재계산은 수정 일시를 바꾸지 않으므로 여기에 들지 않음
+ * (양식의 숫자만 바뀐 경우는 LeaveRequest.printChanged 로 따로 알림)
  */
 export function needsReprint(r: Pick<LeaveRequest, "status" | "lastPrintedAt" | "updatedAt">): boolean {
   return r.status === "active" && r.lastPrintedAt !== null && r.updatedAt > r.lastPrintedAt;

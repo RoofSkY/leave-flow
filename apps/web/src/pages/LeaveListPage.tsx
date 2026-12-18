@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router";
 import { LeaveDetailModal } from "../components/leave/LeaveDetailModal.tsx";
 import { LeaveEditor, type EditorTarget } from "../components/leave/LeaveEditor.tsx";
 import { LeaveListFilter, PRINT_FILTERS, printMatches } from "../components/leave/LeaveListFilter.tsx";
+import { ReprintBadge } from "../components/leave/ReprintBadge.tsx";
 import { requestPeriods, useLeaveRequests, type LeaveListStatus } from "../components/leave/leaveQueries.ts";
 import {
   NO_FILTER,
@@ -83,11 +84,9 @@ const LeaveListRow = memo(function LeaveListRow({
       <td className="nowrap">{formatDateKo(r.appliedOn, r.appliedOn.slice(0, 4) !== String(thisYear))}</td>
       <td className="nowrap">
         {r.lastPrintedAt ? formatTimestamp(r.lastPrintedAt) : <span className="faint">출력 안 함</span>}
-        {needsReprint(r) && (
+        {(needsReprint(r) || r.printChanged) && (
           <div>
-            <Badge tone="warning" title="출력한 뒤에 수정·복구되어 출력한 종이와 내용이 다를 수 있습니다. 다시 출력해 결재를 받으세요.">
-              다시 출력 필요
-            </Badge>
+            <ReprintBadge request={r} />
           </div>
         )}
       </td>

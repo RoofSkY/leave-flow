@@ -9,6 +9,8 @@ import {
   isCumulativeMode,
   leaveTypeAppliesTo,
   leaveTypeHidden,
+  localToday,
+  needsReprint,
   validateLeaveRange,
   yearOf,
   type ApprovalRole,
@@ -380,6 +382,30 @@ export function insertItems(db: Db, requestId: number, evaluated: readonly Evalu
 export function describeRequest(r: Pick<LeaveRequest, "employeeName" | "items">, verb: string): string {
   const periods = r.items.map((i) => `${i.leaveTypeName} ${formatPeriod(i.startAt, i.endAt)}`).join(", ");
   return `${r.employeeName} 휴가원 ${verb} (${periods})`;
+}
+
+/** 양식에 적히는 숫자: 1일 길이·항목 사용 시간·휴가현황 표 (출력할 때 저장해 두고 지금 계산과 비교) */
+export function printFigures(data: LeavePrintData): string {
+  return JSON.stringify({
+    dayMinutes: dayMinutesOf(data.request),
+    items: data.request.items.map((i) => i.minutes),
+    table: data.balanceTable.map((b) => [b.leaveTypeId, b.grantedMinutes, b.currentMinutes, b.usedMinutes, b.remainingMinutes]),
+  });
+}
+
+/** 출력한 양식의 숫자 저장 (leave_requests.print_snapshot) */
+export function savePrintFigures(db: Db, data: LeavePrintData): void {
+  execute(db, "UPDATE leave_requests SET print_snapshot = ? WHERE id = ?", [printFigures(data), data.request.id]);
+}
+
+/**
+ * 출력한 뒤 양식의 숫자가 바뀌었는지: 출력할 때 저장한 숫자와 지금 계산이 다름.
+ * 출력 뒤 이 휴가원을 수정·복구했으면(needsReprint) 그쪽으로 알리므로 false. 숫자를 저장하지 않은 휴가원도 false
+ * (휴가현황 표는 제출일 기준이라 오늘 날짜와 무관)
+ */
+export function printChangedOf(db: Db, request: LeaveRequest, snapshot: string | null): boolean {
+  if (snapshot === null || request.status !== "active" || needsReprint(request)) return false;
+  return printFigures(buildPrintData(db, request, localToday())) !== snapshot;
 }
 
 /** 출력 데이터 (휴가현황 표·체크박스) */

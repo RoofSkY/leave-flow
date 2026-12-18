@@ -1,8 +1,9 @@
-import { dayMinutesOf, formatLeaveMinutes, formatPeriod, needsReprint, type LeaveRequest } from "@leave-flow/shared";
+import { dayMinutesOf, formatLeaveMinutes, formatPeriod, type LeaveRequest } from "@leave-flow/shared";
 import { Badge, Button, ColorDot, ErrorText, Spinner } from "../ui/index.tsx";
 import type { FilterItem } from "./CalendarFilter.tsx";
 import { CalendarXIcon } from "../ui/icons.tsx";
 import { requestPeriods, useLeaveRequestPages } from "./leaveQueries.ts";
+import { ReprintBadge } from "./ReprintBadge.tsx";
 
 const KIND_LABEL: Record<FilterItem["kind"], string> = {
   department: "소속",
@@ -36,7 +37,7 @@ function LeaveCard({ r, showName, onOpen }: { r: LeaveRequest; showName: boolean
         <span className="lf-card-tag">{formatLeaveMinutes(r.totalMinutes, dayMinutesOf(r))}</span>
         {r.status === "cancelled" && <Badge tone="danger">취소됨</Badge>}
         {r.noDeduct && <Badge>미차감</Badge>}
-        {needsReprint(r) && <Badge tone="warning">다시 출력 필요</Badge>}
+        <ReprintBadge request={r} />
       </span>
     </button>
   );

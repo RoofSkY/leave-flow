@@ -28,6 +28,7 @@ import {
   insertItems,
   overlapMessage,
   overlappingLeaves,
+  savePrintFigures,
   savedRequestWarnings,
   scheduleOf,
   warningItemsOf,
@@ -414,12 +415,13 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
   // 출력 미리보기 (기록 안 함)
   app.get("/leave-requests/:id/print-data", async (req) => buildPrintData(db, printable(req.params), ctx.today()));
 
-  // 출력: 출력 기록 + 변경 이력
+  // 출력: 출력 기록 + 양식의 숫자 저장(출력 뒤 바뀌면 알리려고) + 변경 이력
   app.post("/leave-requests/:id/print", async (req) => {
     const r = printable(req.params);
     return transaction(db, () => {
       const now = ctx.now();
       recordPrint(db, "leave", r.id, now);
+      savePrintFigures(db, buildPrintData(db, getLeaveRequest(db, r.id)!, ctx.today()));
       writeAudit(
         db,
         clientIp(req),

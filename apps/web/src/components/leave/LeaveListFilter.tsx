@@ -30,11 +30,18 @@ export const PRINT_OPTIONS: [PrintFilter, string][] = [
   ["reprint", "재출력 필요"],
 ];
 
-/** 문서(휴가원·시간외근무 신청서)가 출력 상태 조건에 맞는지 */
-export function printMatches(r: Pick<LeaveRequest, "status" | "lastPrintedAt" | "updatedAt">, filter: PrintFilter): boolean {
-  if (filter === "done") return !!r.lastPrintedAt && !needsReprint(r);
+/**
+ * 문서(휴가원·시간외근무 신청서)가 출력 상태 조건에 맞는지.
+ * 재출력 필요 = 출력 뒤 수정됨 + 출력 뒤 휴가현황 바뀜(휴가원만 printChanged)
+ */
+export function printMatches(
+  r: Pick<LeaveRequest, "status" | "lastPrintedAt" | "updatedAt"> & { printChanged?: boolean },
+  filter: PrintFilter,
+): boolean {
+  const reprint = needsReprint(r) || !!r.printChanged;
+  if (filter === "done") return !!r.lastPrintedAt && !reprint;
   if (filter === "none") return !r.lastPrintedAt;
-  return needsReprint(r);
+  return reprint;
 }
 
 interface LeaveListFilterProps {

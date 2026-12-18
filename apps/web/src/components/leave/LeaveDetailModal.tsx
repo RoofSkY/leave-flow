@@ -16,6 +16,7 @@ import { api, errorMessage } from "../../lib/api.ts";
 import { formatDateKo, formatRangeKo, formatTimestamp } from "../../lib/format.ts";
 import { invalidateLeaveData, qk } from "../../lib/queries.ts";
 import { requestPeriods, useLeaveRequest } from "./leaveQueries.ts";
+import { ReprintBadge } from "./ReprintBadge.tsx";
 import "./leave.css";
 
 function periodsText(r: LeaveRequest): string {
@@ -238,12 +239,10 @@ ${periodsText(req)}
             <dt>최근 출력</dt>
             <dd>
               {r.lastPrintedAt ? formatTimestamp(r.lastPrintedAt) : <span className="faint">출력 기록 없음</span>}
-              {needsReprint(r) && (
+              {(needsReprint(r) || r.printChanged) && (
                 <>
                   {" "}
-                  <Badge tone="warning" title="출력한 뒤에 수정·복구되어 출력한 종이와 내용이 다를 수 있습니다. 다시 출력해 결재를 받으세요.">
-                    출력 후 수정됨 · 다시 출력 필요
-                  </Badge>
+                  <ReprintBadge request={r} detail />
                 </>
               )}
             </dd>

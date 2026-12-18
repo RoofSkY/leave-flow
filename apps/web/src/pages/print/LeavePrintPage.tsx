@@ -60,8 +60,12 @@ export function LeavePrintPage() {
                 {OVERFLOW_MESSAGE}
               </span>
             )}
-            {needsReprint(data.request) && (
+            {needsReprint(data.request) ? (
               <span className="lf-print-warn">출력한 뒤에 수정되었습니다. 다시 출력해 결재를 받으세요.</span>
+            ) : (
+              data.request.printChanged && (
+                <span className="lf-print-warn">출력한 뒤에 휴가현황 숫자가 바뀌었습니다. 다시 출력해 결재를 받으세요.</span>
+              )
             )}
             <span className="muted" style={{ fontSize: 13 }}>
               최근 출력 {data.request.lastPrintedAt ? formatTimestamp(data.request.lastPrintedAt) : "없음"}

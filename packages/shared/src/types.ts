@@ -266,6 +266,11 @@ export interface LeaveRequest {
   status: DocStatus;
   cancelledAt: string | null;
   lastPrintedAt: string | null;
+  /**
+   * 출력한 뒤 양식의 숫자(항목 사용 시간·휴가현황 표)가 바뀜: 출력할 때 저장한 숫자와 지금 계산이 다름.
+   * 먼저 낸 휴가원의 수정·취소, 부여·기존 잔여, 공휴일·휴무일, 계산 규칙 변경 등. 출력 뒤 이 휴가원을 수정·복구했으면 false (needsReprint)
+   */
+  printChanged: boolean;
   createdAt: string;
   updatedAt: string;
   items: LeaveRequestItem[];

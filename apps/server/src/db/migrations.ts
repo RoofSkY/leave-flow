@@ -3,10 +3,17 @@
 // 기록용 일시(created_at 등)는 로컬 "YYYY-MM-DD HH:MM:SS".
 // 처음 설치 시 모든 테이블은 비어 있다 (휴가 종류·공휴일도 미리 넣지 않음).
 
+import { localToday } from "@leave-flow/shared";
+import { buildPrintData, savePrintFigures } from "../services/leaveRequests.ts";
+import { getLeaveRequests } from "../services/queries.ts";
+import { queryAll, type Db } from "./index.ts";
+
 interface Migration {
   version: number;
   name: string;
   sql: string;
+  /** SQL 다음에 같은 트랜잭션에서 실행할 자료 변환 (SQL로 하기 어려운 계산) */
+  run?: (db: Db) => void;
 }
 
 export const migrations: Migration[] = [
@@ -342,5 +349,22 @@ CREATE INDEX opening_balances_type ON opening_balances (leave_type_id);
 CREATE INDEX leave_type_employees_employee ON leave_type_employees (employee_id);
 CREATE INDEX overtime_targets_employee ON overtime_targets (employee_id);
 `,
+  },
+  {
+    version: 11,
+    name: "print_snapshot",
+    sql: `
+-- 출력한 양식의 숫자 (1일 길이·항목 사용 시간·휴가현황 표, JSON). 지금 계산과 다르면 "휴가현황 바뀜"으로 알림. NULL = 출력 전
+ALTER TABLE leave_requests ADD COLUMN print_snapshot TEXT;
+`,
+    // 이미 출력한 휴가원은 업데이트 때의 숫자를 출력한 숫자로 저장 (그 뒤 바뀌면 "휴가현황 바뀜").
+    // 주의: 지금의 서비스 코드(출력 데이터)를 그대로 부름. 뒤 버전에서 이 코드가 읽는 표를 바꾸면 v10 DB에서도 돌아가는지 확인
+    run: (db) => {
+      const printed = queryAll<{ id: number }>(
+        db,
+        "SELECT id FROM leave_requests WHERE status = 'active' AND last_printed_at IS NOT NULL",
+      ).map((r) => Number(r.id));
+      for (const r of getLeaveRequests(db, printed)) savePrintFigures(db, buildPrintData(db, r, localToday()));
+    },
   },
 ];

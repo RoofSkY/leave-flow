@@ -30,6 +30,7 @@ function migrate(db: Db): void {
     if (applied.has(m.version)) continue;
     transaction(db, () => {
       db.exec(m.sql);
+      m.run?.(db);
       execute(db, "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)", [
         m.version,
         m.name,

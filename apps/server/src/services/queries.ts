@@ -27,6 +27,7 @@ import {
   type Db,
   type Row,
 } from "../db/index.ts";
+import { printChangedOf } from "./leaveRequests.ts";
 
 function employeeFromRow(r: Row): Employee {
   return {
@@ -199,8 +200,8 @@ function leaveItemFromRow(r: Row): LeaveRequestItem {
   };
 }
 
-function leaveRequestFromRow(r: Row, items: LeaveRequestItem[]): LeaveRequest {
-  return {
+function leaveRequestFromRow(db: Db, r: Row, items: LeaveRequestItem[]): LeaveRequest {
+  const request: LeaveRequest = {
     id: toNum(r.id),
     employeeId: toNum(r.employee_id),
     employeeName: String(r.employee_name),
@@ -222,7 +223,10 @@ function leaveRequestFromRow(r: Row, items: LeaveRequestItem[]): LeaveRequest {
     updatedAt: String(r.updated_at),
     items,
     totalMinutes: items.reduce((s, i) => s + i.minutes, 0),
+    printChanged: false,
   };
+  request.printChanged = printChangedOf(db, request, toNullableStr(r.print_snapshot));
+  return request;
 }
 
 const LEAVE_ITEM_SELECT = `SELECT i.*, t.name AS type_name, ${typeLabelSql("t")} AS type_label, t.deleted AS type_deleted
@@ -238,7 +242,7 @@ export function getLeaveRequest(db: Db, id: number): LeaveRequest | null {
   const items = queryAll(db, `${LEAVE_ITEM_SELECT} WHERE i.request_id = ? ORDER BY i.sort_order, i.id`, [id]).map(
     leaveItemFromRow,
   );
-  return leaveRequestFromRow(r, items);
+  return leaveRequestFromRow(db, r, items);
 }
 
 /** 여러 휴가원을 한 번에 (id 순서 유지) */
@@ -262,7 +266,7 @@ export function getLeaveRequests(db: Db, ids: readonly number[]): LeaveRequest[]
     list.push(leaveItemFromRow(it));
     byRequest.set(rid, list);
   }
-  const map = new Map(rows.map((r) => [toNum(r.id), leaveRequestFromRow(r, byRequest.get(toNum(r.id)) ?? [])]));
+  const map = new Map(rows.map((r) => [toNum(r.id), leaveRequestFromRow(db, r, byRequest.get(toNum(r.id)) ?? [])]));
   return ids.map((id) => map.get(id)).filter((r): r is LeaveRequest => r !== undefined);
 }
 

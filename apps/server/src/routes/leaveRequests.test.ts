@@ -691,6 +691,45 @@ describe("휴가원 수정", () => {
     await s.app.inject({ method: "POST", url: `/api/leave-requests/${request.id}/restore` });
     expect(needsReprint(await get())).toBe(true);
   });
+
+  it("출력 뒤 양식 숫자가 바뀌면 printChanged (먼저 낸 휴가원 취소·공휴일 재계산), 다시 출력하면 풀림, 이 휴가원을 고치면 다시 출력 필요로만", async () => {
+    const s = await setup();
+    const first = (await s.createOk([{ leaveTypeId: s.annual, startAt: "2026-10-26T10:00", endAt: "2026-10-26T19:00" }]))
+      .request;
+    const item = { leaveTypeId: s.annual, startAt: "2026-10-28T10:00", endAt: "2026-10-29T19:00" };
+    const later = (await s.createOk([item])).request;
+    const get = async () => (await s.app.inject({ url: `/api/leave-requests/${later.id}` })).json<LeaveRequest>();
+    const print = () => s.app.inject({ method: "POST", url: `/api/leave-requests/${later.id}/print` });
+    expect((await print()).json<LeavePrintData>().request.printChanged).toBe(false);
+    expect((await get()).printChanged).toBe(false);
+
+    // 먼저 낸 휴가원을 취소 → 뒤에 낸 출력본의 누적사용·잔여가 바뀜 (그 휴가원은 고치지 않음)
+    await s.app.inject({ method: "POST", url: `/api/leave-requests/${first.id}/cancel` });
+    const changed = await get();
+    expect(changed.printChanged).toBe(true);
+    expect(needsReprint(changed)).toBe(false);
+    const list = (await s.app.inject({ url: "/api/leave-requests" })).json<LeaveRequest[]>();
+    expect(list.find((r) => r.id === later.id)?.printChanged).toBe(true);
+    await print();
+    expect((await get()).printChanged).toBe(false);
+
+    // 공휴일 추가로 이 휴가원의 사용 시간이 다시 계산됨 (수정 일시는 그대로)
+    await s.app.inject({
+      method: "POST",
+      url: "/api/holidays",
+      payload: { date: "2026-10-29", name: "임시공휴일", kind: "public" },
+    });
+    const recalculated = await get();
+    expect(recalculated).toMatchObject({ totalMinutes: 480, printChanged: true });
+    expect(needsReprint(recalculated)).toBe(false);
+
+    // 출력 뒤 이 휴가원을 고치면 "다시 출력 필요"로만 알림
+    s.setToday("2026-10-20");
+    expect((await s.put(later.id, s.body([item], { reason: "바꾼 사유" }))).statusCode).toBe(200);
+    const edited = await get();
+    expect(needsReprint(edited)).toBe(true);
+    expect(edited.printChanged).toBe(false);
+  });
 });
 
 describe("휴가원 취소·복구", () => {
