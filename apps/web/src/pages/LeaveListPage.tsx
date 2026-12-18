@@ -224,7 +224,7 @@ export function LeaveListPage() {
                 <th>종류·기간</th>
                 <th className="num">사용 시간</th>
                 <th>상태</th>
-                <th>신청일</th>
+                <th>제출일</th>
                 <th>최근 출력</th>
               </tr>
             </thead>

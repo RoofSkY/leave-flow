@@ -17,10 +17,11 @@ interface BalanceOptions {
   /** 이 휴가원은 사용량에서 제외 (수정·복구 중인 휴가원의 미리보기·경고) */
   excludeRequestId?: number | null;
   /**
-   * 이 번호까지(포함) 낸 휴가원만 사용량에 넣음 = 그 휴가원을 낼 때의 잔여 (휴가원 경고).
-   * 휴가원 번호 = 낸 순서. 뒤에 낸 휴가원이 앞 휴가원의 잔여를 바꾸지 않도록
+   * 이 휴가원까지(포함) 낸 휴가원만 사용량에 넣음 = 그 휴가원을 낼 때의 잔여 (휴가원 미리보기·출력·경고).
+   * 낸 순서 = (제출일, 번호). id 가 null 이면 (아직 저장 안 한 신청) 그 제출일까지 낸 휴가원 전부.
+   * 뒤에 낸 휴가원은 휴가 날짜와 관계없이 앞 휴가원의 잔여를 바꾸지 않음. 누적·소진은 휴가 연도와 관계없이 모두 셈
    */
-  upToRequestId?: number | null;
+  submittedUpTo?: SubmitOrder;
   /** 이 휴가원의 몫을 BalanceRow.currentMinutes 로 (휴가원 출력의 금회사용) */
   currentRequestId?: number | null;
   /**
@@ -30,20 +31,29 @@ interface BalanceOptions {
   extraUsage?: readonly BalanceUsage[];
   /** 비활성 휴가 종류도 포함 */
   includeInactiveTypes?: boolean;
-  /** 기준일 (휴가원 미리보기·출력: 휴가 시작일, 경고: 휴가를 쓰는 날). computeBalances 참고 */
+  /** 기준일 (휴가원 미리보기·출력·경고: 휴가원 제출일). computeBalances 참고 */
   date?: string;
-  /**
-   * 이 날짜까지(포함) 쓴 휴가만 사용량에 넣음 (휴가원 양식의 누적사용 = 휴가 날짜 기준, 낸 순서와 무관).
-   * currentRequestId 휴가원과 extraUsage(이번 신청)는 날짜와 상관없이 전부 넣음
-   */
-  usageUntil?: string;
   /** 오늘 (부여 후 기간 소멸의 올해 잔여 기준) */
   today?: string;
+}
+
+/** 휴가원을 낸 순서: 제출일, 같은 날이면 번호(작성 순서). id null = 아직 저장 안 한 신청 (그날 낸 것 중 맨 뒤) */
+export interface SubmitOrder {
+  appliedOn: string;
+  id: number | null;
+}
+
+/** a 휴가원이 b 순서까지(포함) 낸 것인지 */
+export function submittedUpTo(a: { appliedOn: string; requestId: number }, b: SubmitOrder): boolean {
+  if (a.appliedOn !== b.appliedOn) return a.appliedOn < b.appliedOn;
+  return b.id === null || a.requestId <= b.id;
 }
 
 /** 신청 상태·차감 휴가원의 항목 하나 (날짜별 사용은 처음 쓸 때 한 번만 읽음) */
 export interface BalanceItemRecord {
   requestId: number;
+  /** 휴가원 제출일 */
+  appliedOn: string;
   leaveTypeId: number;
   startAt: string;
   minutesByYear: Record<string, number>;
@@ -83,16 +93,19 @@ export function loadBalanceRecords(db: Db, employeeId: number, includeInactiveTy
     totalGrantedMinutes: toNum(r.total_granted_minutes),
     usedMinutes: toNum(r.used_minutes),
   }));
+  // 낸 순서대로 (부여 후 기간 소멸에서 같은 날짜 사용은 먼저 낸 휴가원이 먼저 소멸하는 부여를 씀)
   const items = queryAll(
     db,
-    `SELECT i.request_id, i.leave_type_id, i.start_at, i.minutes_by_year, i.minutes_by_date
+    `SELECT i.request_id, r.applied_on, i.leave_type_id, i.start_at, i.minutes_by_year, i.minutes_by_date
        FROM leave_request_items i JOIN leave_requests r ON r.id = i.request_id
-      WHERE r.employee_id = ? AND r.status = 'active' AND r.no_deduct = 0`,
+      WHERE r.employee_id = ? AND r.status = 'active' AND r.no_deduct = 0
+      ORDER BY r.applied_on, r.id, i.sort_order, i.id`,
     [employeeId],
   ).map<BalanceItemRecord>((r) => {
     let byDate: LeaveDayUsage[] | undefined;
     return {
       requestId: toNum(r.request_id),
+      appliedOn: String(r.applied_on),
       leaveTypeId: toNum(r.leave_type_id),
       startAt: String(r.start_at),
       minutesByYear: parseJson<Record<string, number>>(r.minutes_by_year, {}),
@@ -125,7 +138,12 @@ export function getEmployeeBalances(
 
 /** getEmployeeBalances 의 계산 부분 (재료는 loadBalanceRecords). opts.includeInactiveTypes 는 재료를 읽을 때 정함 */
 export function balancesFromRecords(rec: BalanceRecords, year: number, opts: BalanceOptions = {}): BalanceRow[] {
-  const { types, grants, openings } = rec;
+  const { types, openings } = rec;
+  const cut = opts.submittedUpTo;
+  // 제출 순서 기준이면 부여도 기준일(제출일)까지 받은 것만. 부여 후 기간 소멸도 제출일 뒤 부여로 쓰거나 갚지 않음
+  // (뒤에 넣은 부여로 이미 낸 휴가원의 숫자가 바뀌지 않게). 기존 잔여 입력은 그 해 부여를 대신하므로 그대로
+  const date = opts.date;
+  const grants = cut !== undefined && date !== undefined ? rec.grants.filter((g) => g.grantDate <= date) : rec.grants;
   // 종류별 가장 늦은 기준일자. 이보다 뒤에 시작하는 항목은 날짜별로 나눌 필요 없음
   const latestBaseDate = new Map<number, string>();
   for (const o of openings) {
@@ -136,29 +154,25 @@ export function balancesFromRecords(rec: BalanceRecords, year: number, opts: Bal
   const byDateTypes = new Set(
     types.filter((t) => t.balanceMode === "expire_date" || t.balanceMode === "grant_period").map((t) => t.id),
   );
-  const upTo = opts.upToRequestId ?? Number.MAX_SAFE_INTEGER;
+  const inOrder = (i: BalanceItemRecord) => cut === undefined || submittedUpTo(i, cut);
   const usages = rec.items
-    .filter((i) => i.requestId !== opts.excludeRequestId && i.requestId <= upTo)
+    .filter((i) => i.requestId !== opts.excludeRequestId && inOrder(i))
     .map<BalanceUsage>((i) => {
       const usage: BalanceUsage = { leaveTypeId: i.leaveTypeId, minutesByYear: i.minutesByYear };
       if (i.requestId === opts.currentRequestId) usage.current = true;
       const base = latestBaseDate.get(i.leaveTypeId);
-      if (
-        byDateTypes.has(i.leaveTypeId) ||
-        (base !== undefined && i.startAt.slice(0, 10) <= base) ||
-        opts.usageUntil !== undefined
-      ) {
-        // 저장할 때 계산해 둔 날짜별 사용 (기준일자 이전 사용 가려내기, 기간·소멸 계산, 날짜까지의 사용).
+      if (byDateTypes.has(i.leaveTypeId) || (base !== undefined && i.startAt.slice(0, 10) <= base)) {
+        // 저장할 때 계산해 둔 날짜별 사용 (기준일자 이전 사용 가려내기, 기간·소멸 계산).
         // 지금 공휴일로 다시 세면 지난 날짜의 공휴일이 바뀌었을 때 휴가원의 사용 시간과 어긋남
         usage.byDate = i.byDate();
       }
-      return opts.usageUntil !== undefined && !usage.current ? usageUpTo(usage, i.startAt, opts.usageUntil) : usage;
+      return usage;
     });
   // 이 직원에게 적용되지 않는 종류는 기록(부여·기존 잔여·사용)이 있을 때만.
-  // 수정 중인 휴가원(excludeRequestId)은 사용량에서만 빼고 기록으로는 봄. 뒤에 낸 휴가원(upToRequestId)은 기록으로도 보지 않음 (경고는 낼 때 기준)
+  // 수정 중인 휴가원(excludeRequestId)은 사용량에서만 빼고 기록으로는 봄. 뒤에 낸 휴가원은 기록으로도 보지 않음
   const recorded = new Set([
     ...[...grants, ...openings, ...(opts.extraUsage ?? [])].map((r) => r.leaveTypeId),
-    ...rec.items.filter((i) => i.requestId <= upTo).map((i) => i.leaveTypeId),
+    ...rec.items.filter(inOrder).map((i) => i.leaveTypeId),
   ]);
   return computeBalances(
     year,
@@ -166,17 +180,8 @@ export function balancesFromRecords(rec: BalanceRecords, year: number, opts: Bal
     grants,
     openings,
     [...usages, ...(opts.extraUsage ?? [])],
-    { date: opts.date, today: opts.today },
+    { date: opts.date, today: opts.today, allYearsUsage: cut !== undefined },
   );
-}
-
-/** 그 날짜까지(포함) 쓴 몫만 남긴 사용. 날짜별 사용이 없는 항목은 시작일로 통째로 판단 */
-function usageUpTo(usage: BalanceUsage, startAt: string, until: string): BalanceUsage {
-  if (!usage.byDate?.length) return startAt.slice(0, 10) <= until ? usage : { ...usage, minutesByYear: {}, byDate: [] };
-  const byDate = usage.byDate.filter((d) => d.date <= until);
-  const minutesByYear: Record<string, number> = {};
-  for (const d of byDate) minutesByYear[d.date.slice(0, 4)] = (minutesByYear[d.date.slice(0, 4)] ?? 0) + d.minutes;
-  return { ...usage, minutesByYear, byDate };
 }
 
 /** 그 해 부여·기존 잔여·사용(신청 상태 휴가원) 기록이 있는지 */

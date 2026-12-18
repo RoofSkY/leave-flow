@@ -49,11 +49,16 @@ export interface BalanceUsage {
 
 interface BalanceOptions {
   /**
-   * 기준일 (휴가원 미리보기·출력: 휴가 시작일, 경고: 휴가를 쓰는 날).
+   * 기준일 (휴가원 미리보기·출력·경고: 휴가원 제출일).
    * 정한 날짜 소멸은 이 날짜가 든 기간, 부여 후 기간 소멸은 이 날짜에 쓸 수 있는 양, 연도별·누적은 이 날짜의 연도.
    * 어느 방식이든 이 날짜까지(포함) 받은 부여만 셈.
    */
   date?: string;
+  /**
+   * 누적·소진: 넘긴 사용을 휴가 연도와 관계없이 모두 셈 (휴가원 제출 순서 기준. 기준 연도 뒤 휴가를 미리 낸 것도 누적에 듦).
+   * 없으면 그 해까지(포함)의 사용만
+   */
+  allYearsUsage?: boolean;
   /** 오늘 (부여 후 기간 소멸의 올해 잔여 기준). 기본: 컴퓨터 날짜 */
   today?: string;
 }
@@ -93,10 +98,10 @@ export function leaveTypeShownUntil(
 }
 
 /**
- * 휴가원 작성 목록·휴가원 양식에서 숨기는 종류인지 (그 휴가원에서 이미 쓴 종류는 부르는 쪽에서 남김)
+ * 휴가원 작성 목록·휴가원 양식에서 숨기는 종류인지 (그 휴가원에서 이미 쓴 종류는 부르는 쪽에서 남김). date = 휴가원 제출일
  * - 남은 양이 없으면 숨김: 그 직원의 잔여가 0 이하 (잔여 행이 없으면 = 부여받은 적 없음 → 0)
- * - 특정 날짜 후 숨김: 휴가 날짜가 그 날보다 뒤
- * - 첫 부여 후 기간 숨김: 휴가 날짜가 첫 부여일부터 N개월이 지난 뒤
+ * - 특정 날짜 후 숨김: 제출일이 그 날보다 뒤
+ * - 첫 부여 후 기간 숨김: 제출일이 첫 부여일부터 N개월이 지난 뒤
  */
 export function leaveTypeHidden(
   type: Pick<LeaveType, "deducts" | "hideWhenEmpty" | "hideAfterDate" | "hideAfterMonths">,
@@ -194,7 +199,7 @@ export function computeBalances(
     .map((t) => {
       const typeGrants = grants.filter((g) => g.leaveTypeId === t.id);
       // 기준일이 있으면 그날까지(포함) 받은 부여만 (뒤에 받은 부여로 앞 휴가원의 잔여가 늘지 않게).
-      // 부여 후 기간 소멸은 grantPeriodTotals 가 기준일로 따로 가림
+      // 부여 후 기간 소멸도 같고, 그날 쓸 수 있는 부여는 grantPeriodTotals 가 기준일로 따로 가림
       const grantsUpToDate = options.date ? typeGrants.filter((g) => g.grantDate <= options.date!) : typeGrants;
       const typeOpenings = openings.filter((o) => o.leaveTypeId === t.id);
       const typeUsages = usages.filter((u) => u.leaveTypeId === t.id);
@@ -209,9 +214,16 @@ export function computeBalances(
         }
       } else if (t.balanceMode === "grant_period" && t.validMonths) {
         const asOf = options.date ?? grantPeriodAsOf(year, today);
-        totals = grantPeriodTotals(t.validMonths, asOf, typeGrants, typeOpenings, typeUsages, options.date !== undefined);
+        totals = grantPeriodTotals(t.validMonths, asOf, grantsUpToDate, typeOpenings, typeUsages, options.date !== undefined);
       } else {
-        totals = calendarTotals(isCumulativeMode(t.balanceMode), calendarYear, grantsUpToDate, typeOpenings, typeUsages);
+        totals = calendarTotals(
+          isCumulativeMode(t.balanceMode),
+          calendarYear,
+          grantsUpToDate,
+          typeOpenings,
+          typeUsages,
+          options.allYearsUsage === true,
+        );
       }
       const remaining = t.deducts ? totals.granted - totals.used : null;
       return {
@@ -241,8 +253,11 @@ function calendarTotals(
   grants: readonly BalanceGrant[],
   openings: readonly BalanceOpening[],
   usages: readonly BalanceUsage[],
+  /** 누적: 사용은 연도와 관계없이 모두 */
+  allYearsUsage = false,
 ): TypeTotals {
   const inScope = (y: number) => (cumulative ? y <= year : y === year);
+  const usageInScope = (y: number) => (cumulative && allYearsUsage) || inScope(y);
   /** 그 연도의 기존 잔여 입력 기준일자. 없으면 undefined */
   const baseDateOf = (y: number | string) => openings.find((o) => String(o.year) === String(y))?.baseDate;
   let granted = 0;
@@ -262,9 +277,10 @@ function calendarTotals(
   }
   for (const u of usages) {
     for (const [y, m] of Object.entries(u.minutesByYear)) {
-      if (!inScope(Number(y))) continue;
+      if (!usageInScope(Number(y))) continue;
       if (u.current) current += m;
-      const base = baseDateOf(y);
+      // 기준 연도 뒤 해(allYearsUsage)의 기존 잔여는 넣지 않으므로 그 기준일자로 거르지 않고 모두 셈
+      const base = inScope(Number(y)) ? baseDateOf(y) : undefined;
       if (base === undefined || !u.byDate) {
         used += m;
         continue;
@@ -323,8 +339,6 @@ interface Lot {
   expiry: string;
   amount: number;
   consumed: number;
-  /** current 사용이 가져간 양 */
-  currentTaken: number;
   /** 기존 잔여 입력이면 그 연도 (그 연도 안이면 기준일자 전 날짜에도 쓸 수 있는 부여로 봄) */
   openingYear?: number;
 }
@@ -336,20 +350,24 @@ interface Lot {
  * 기준일(asOf)에 쓸 수 있는 부여의 양 = 부여, 그 부여에서 쓴 양(기준일 뒤에 신청해 둔 휴가 포함, 그 해 말까지.
  * 그 부여가 해를 넘겨 이어지면 그 소멸일까지) + 빚 = 사용.
  * 기존 잔여 입력은 그 연도 안이면 기준일자 전 날짜에도 쓸 수 있는 부여로 봄 (연도별처럼 그 연도의 잔여).
+ * 휴가원 기준일(제출일)로 볼 때(leaveDate)는 기준일 뒤 해의 기존 잔여는 넣지 않음 (기준일자가 제출일 뒤).
  * 빚 = 기준일까지 쌓인 빚(기준일 뒤 부여에서 갚게 되더라도 기준일에는 남아 있음)
  *    + 기준일 뒤에 생긴 빚 중 기준일 뒤 부여가 먼저 생긴 것부터 갚고 남은 것.
- *    휴가 날짜로 볼 때(leaveDate)는 기준일에 쓸 수 있는 부여가 모두 소멸한 뒤 생긴 빚은 넣지 않음 (그날 잔여와 무관, 그 날짜로 볼 때 드러남)
- * current 몫 = 기준일에 쓸 수 있는 부여에서 current 사용이 가져간 양 + 위 빚 중 current 사용이 만든 것
- *    + 기존 잔여 기준일자까지의 current 사용
+ *    휴가원 기준일로 볼 때는 기준일에 쓸 수 있는 부여가 모두 소멸한 뒤 생긴 빚은 넣지 않음
+ *    (그날 휴가현황 밖: 이번 휴가원의 것이면 휴가현황 밖 경고). 기준일에 쓸 수 있는 부여가 없으면 다른 휴가원의 빚은
+ *    넣지 않고 current 사용(이번 휴가원)의 빚은 그 해 뒤 날짜여도 넣음 (이번 휴가원이 부족한 것)
+ * current 몫 = current 사용을 넣어서 늘어난 사용 (먼저 소멸하는 부여를 가져가 다른 휴가원을 밀어낸 몫 포함,
+ *    부여에 나눈 current 사용을 넘지 않음) + 기존 잔여 기준일자까지의 current 사용
  */
 function grantPeriodTotals(
   validMonths: number,
   asOf: string,
   grants: readonly BalanceGrant[],
-  openings: readonly BalanceOpening[],
+  allOpenings: readonly BalanceOpening[],
   usages: readonly BalanceUsage[],
   leaveDate: boolean,
 ): TypeTotals {
+  const openings = leaveDate ? allOpenings.filter((o) => o.year <= yearOf(asOf)) : allOpenings;
   /** 같은 연도에 기존 잔여 입력이 있으면 그 기준일자까지의 부여·사용은 이미 들어 있음 */
   const covered = (d: string) => openings.some((o) => o.year === yearOf(d) && d <= o.baseDate);
   // 보는 범위: 그 해 말까지. 기준일에 쓸 수 있는 부여가 해를 넘겨 이어지면 그 소멸일까지
@@ -361,86 +379,96 @@ function grantPeriodTotals(
     ...grants.filter((g) => g.grantDate <= asOf && !covered(g.grantDate)).map((g) => grantExpiryDate(g.grantDate, validMonths)),
   ].filter((e) => e >= asOf);
   const horizon = [`${yearOf(asOf)}-12-31`, ...aliveExpiries].sort().at(-1)!;
+  /** 휴가원 기준일에 쓸 수 있는 부여가 없음 → current 사용은 보는 범위 뒤 날짜도 넣음 (부족) */
+  const currentBeyondHorizon = leaveDate && aliveExpiries.length === 0;
 
-  const lots: Lot[] = [];
-  type Event = { date: string; order: number; lot?: Lot; minutes?: number; current?: boolean };
-  const events: Event[] = [];
-  for (const o of openings) {
-    if (o.baseDate > horizon) continue;
-    const lot = { date: o.baseDate, expiry: grantExpiryDate(o.baseDate, validMonths), amount: o.totalGrantedMinutes, consumed: o.usedMinutes, currentTaken: 0, openingYear: o.year };
-    events.push({ date: o.baseDate, order: 0, lot });
-  }
-  for (const g of grants) {
-    if (g.grantDate > horizon || covered(g.grantDate)) continue;
-    const lot = { date: g.grantDate, expiry: grantExpiryDate(g.grantDate, validMonths), amount: g.minutes, consumed: 0, currentTaken: 0 };
-    events.push({ date: g.grantDate, order: 0, lot });
-  }
-  /** current 사용 중 기존 잔여 기준일자까지의 것: 기존 사용량에 들어 있어 사용에는 다시 넣지 않지만 금회로는 셈 (연도별과 같게) */
-  let currentCovered = 0;
-  for (const u of usages) {
-    for (const d of u.byDate ?? []) {
-      if (d.date > horizon || d.minutes <= 0) continue;
-      if (covered(d.date)) {
-        if (u.current) currentCovered += d.minutes;
+  /** 사용을 부여에 나눈 결과. withCurrent = false 면 current 사용은 빼고 나눔 (current 몫 = 넣어서 늘어난 사용) */
+  const allocate = (withCurrent: boolean) => {
+    const lots: Lot[] = [];
+    type Event = { date: string; order: number; lot?: Lot; minutes?: number; current?: boolean };
+    const events: Event[] = [];
+    for (const o of openings) {
+      if (o.baseDate > horizon) continue;
+      const lot = { date: o.baseDate, expiry: grantExpiryDate(o.baseDate, validMonths), amount: o.totalGrantedMinutes, consumed: o.usedMinutes, openingYear: o.year };
+      events.push({ date: o.baseDate, order: 0, lot });
+    }
+    for (const g of grants) {
+      if (g.grantDate > horizon || covered(g.grantDate)) continue;
+      const lot = { date: g.grantDate, expiry: grantExpiryDate(g.grantDate, validMonths), amount: g.minutes, consumed: 0 };
+      events.push({ date: g.grantDate, order: 0, lot });
+    }
+    /** current 사용 중 기존 잔여 기준일자까지의 것: 기존 사용량에 들어 있어 사용에는 다시 넣지 않지만 금회로는 셈 (연도별과 같게) */
+    let currentCovered = 0;
+    /** 부여에 나눈 current 사용 (current 몫의 상한) */
+    let currentEvents = 0;
+    for (const u of usages) {
+      if (u.current && !withCurrent) continue;
+      for (const d of u.byDate ?? []) {
+        if (d.minutes <= 0 || (d.date > horizon && !(u.current && currentBeyondHorizon))) continue;
+        if (covered(d.date)) {
+          if (u.current) currentCovered += d.minutes;
+          continue;
+        }
+        if (u.current) currentEvents += d.minutes;
+        events.push({ date: d.date, order: 1, minutes: d.minutes, current: u.current });
+      }
+    }
+    // 같은 날은 부여를 먼저
+    events.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.order - b.order));
+
+    let debt = 0;
+    /** 기준일까지(포함) 쌓인 빚 */
+    let debtAsOf: number | null = null;
+    /** 기준일 뒤에 생긴 빚(생긴 순서)과 기준일 뒤 부여가 갚은 양 */
+    const laterDebts: { date: string; minutes: number; current: boolean }[] = [];
+    let laterPaid = 0;
+    for (const e of events) {
+      if (debtAsOf === null && e.date > asOf) debtAsOf = debt;
+      if (e.lot) {
+        const pay = Math.min(debt, e.lot.amount - e.lot.consumed);
+        e.lot.consumed += pay;
+        debt -= pay;
+        if (e.date > asOf) laterPaid += pay;
+        lots.push(e.lot);
         continue;
       }
-      events.push({ date: d.date, order: 1, minutes: d.minutes, current: u.current });
+      let need = e.minutes ?? 0;
+      const usable = lots
+        .filter((l) => l.date <= e.date && l.expiry >= e.date && l.consumed < l.amount)
+        .sort((a, b) => (a.expiry < b.expiry ? -1 : a.expiry > b.expiry ? 1 : 0));
+      for (const l of usable) {
+        if (need === 0) break;
+        const take = Math.min(need, l.amount - l.consumed);
+        l.consumed += take;
+        need -= take;
+      }
+      debt += need;
+      if (e.date > asOf) laterDebts.push({ date: e.date, minutes: need, current: e.current === true });
     }
-  }
-  // 같은 날은 부여를 먼저
-  events.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.order - b.order));
 
-  let debt = 0;
-  /** 기준일까지(포함) 쌓인 빚 */
-  let debtAsOf: number | null = null;
-  /** current 사용이 기준일까지 만든 빚 */
-  let currentDebtAsOf = 0;
-  /** 기준일 뒤에 생긴 빚(생긴 순서)과 기준일 뒤 부여가 갚은 양 */
-  const laterDebts: { date: string; minutes: number; current: boolean }[] = [];
-  let laterPaid = 0;
-  for (const e of events) {
-    if (debtAsOf === null && e.date > asOf) debtAsOf = debt;
-    if (e.lot) {
-      const pay = Math.min(debt, e.lot.amount - e.lot.consumed);
-      e.lot.consumed += pay;
-      debt -= pay;
-      if (e.date > asOf) laterPaid += pay;
-      lots.push(e.lot);
-      continue;
+    const alive = lots.filter((l) => (l.date <= asOf || l.openingYear === yearOf(asOf)) && l.expiry >= asOf);
+    // 기준일 뒤 빚 중 갚고 남은 것 (휴가원 기준일로 볼 때 다른 휴가원의 빚은 기준일에 쓸 수 있는 부여의 마지막 소멸일까지 생긴 것만).
+    // 날짜 조건이 없으면 합 = 그 해 말 빚 − 기준일 빚 (0 이상)
+    const lastExpiry = alive.reduce<string | null>((m, l) => (m === null || l.expiry > m ? l.expiry : m), null);
+    let laterUsed = 0;
+    let paid = laterPaid;
+    for (const d of laterDebts) {
+      const repaid = Math.min(paid, d.minutes);
+      paid -= repaid;
+      if (leaveDate && (lastExpiry === null ? !d.current : d.date > lastExpiry)) continue;
+      laterUsed += d.minutes - repaid;
     }
-    let need = e.minutes ?? 0;
-    const usable = lots
-      .filter((l) => l.date <= e.date && l.expiry >= e.date && l.consumed < l.amount)
-      .sort((a, b) => (a.expiry < b.expiry ? -1 : a.expiry > b.expiry ? 1 : 0));
-    for (const l of usable) {
-      if (need === 0) break;
-      const take = Math.min(need, l.amount - l.consumed);
-      l.consumed += take;
-      if (e.current) l.currentTaken += take;
-      need -= take;
-    }
-    debt += need;
-    if (e.date > asOf) laterDebts.push({ date: e.date, minutes: need, current: e.current === true });
-    else if (e.current) currentDebtAsOf += need;
-  }
+    const used = alive.reduce((s, l) => s + l.consumed, 0) + (debtAsOf ?? debt) + laterUsed;
+    return { alive, used, currentCovered, currentEvents };
+  };
 
-  const alive = lots.filter((l) => (l.date <= asOf || l.openingYear === yearOf(asOf)) && l.expiry >= asOf);
+  const { alive, used, currentCovered, currentEvents } = allocate(true);
+  // 늘어난 사용은 넣은 current 사용을 넘지 않게 자름 (같은 해 기존 잔여의 기준일자가 기준일 뒤면
+  // 그 묶음이 갚은 빚을 사용에서 두 번 세어, 늘어난 사용이 이번 휴가원보다 커질 수 있음)
+  const current = usages.some((u) => u.current)
+    ? Math.min(used - allocate(false).used, currentEvents) + currentCovered
+    : 0;
   const granted = alive.reduce((s, l) => s + l.amount, 0);
-  // 기준일 뒤 빚 중 갚고 남은 것 (휴가 날짜로 볼 때는 기준일에 쓸 수 있는 부여의 마지막 소멸일까지 생긴 것만).
-  // 날짜 조건이 없으면 합 = 그 해 말 빚 − 기준일 빚 (0 이상)
-  const lastExpiry = alive.reduce<string | null>((m, l) => (m === null || l.expiry > m ? l.expiry : m), null);
-  let laterUsed = 0;
-  let laterCurrent = 0;
-  let paid = laterPaid;
-  for (const d of laterDebts) {
-    const repaid = Math.min(paid, d.minutes);
-    paid -= repaid;
-    if (leaveDate && (lastExpiry === null || d.date > lastExpiry)) continue;
-    laterUsed += d.minutes - repaid;
-    if (d.current) laterCurrent += d.minutes - repaid;
-  }
-  const used = alive.reduce((s, l) => s + l.consumed, 0) + (debtAsOf ?? debt) + laterUsed;
-  const current = alive.reduce((s, l) => s + l.currentTaken, 0) + currentDebtAsOf + currentCovered + laterCurrent;
   // 다음 소멸: 남은 양이 있는 부여분 중 가장 먼저 소멸하는 것 (소멸일이 같으면 합침). 기준일 뒤에 신청해 둔 휴가도 뺀 양
   let nextExpiry: BalanceRow["nextExpiry"] = null;
   for (const l of alive) {

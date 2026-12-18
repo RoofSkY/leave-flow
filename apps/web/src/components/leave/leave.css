@@ -127,6 +127,10 @@
   margin-top: -10px;
   font-size: 12px;
 }
+/* 제출일: 날짜만 들어가는 좁은 칸 */
+.lf-applied-on .date-input {
+  width: 160px;
+}
 .lf-section-head {
   display: flex;
   align-items: center;

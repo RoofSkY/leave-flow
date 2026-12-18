@@ -53,15 +53,15 @@ function balanceModeText(t: BalanceRule): string {
   return BALANCE_MODE_LABELS[t.balanceMode].desc;
 }
 
-/** 잔여 방식 + 숨김 조건: "해마다 새로 시작 · 남은 양이 없으면 숨김 · 2026.12.31. 뒤 휴가에 숨김 · 첫 부여 후 12개월 뒤 휴가에 숨김" */
+/** 잔여 방식 + 숨김 조건: "해마다 새로 시작 · 남은 양이 없으면 숨김 · 2026.12.31. 뒤 제출한 휴가원에 숨김 · 첫 부여 후 12개월 뒤 제출한 휴가원에 숨김" */
 export function balanceRuleText(
   t: BalanceRule & Pick<LeaveType, "deducts" | "hideWhenEmpty" | "hideAfterDate" | "hideAfterMonths">,
 ): string {
   return [
     balanceModeText(t),
     t.deducts && t.hideWhenEmpty ? "남은 양이 없으면 숨김" : "",
-    t.hideAfterDate ? `${formatDotDate(t.hideAfterDate)} 뒤 휴가에 숨김` : "",
-    t.hideAfterMonths ? `첫 부여 후 ${t.hideAfterMonths}개월 뒤 휴가에 숨김` : "",
+    t.hideAfterDate ? `${formatDotDate(t.hideAfterDate)} 뒤 제출한 휴가원에 숨김` : "",
+    t.hideAfterMonths ? `첫 부여 후 ${t.hideAfterMonths}개월 뒤 제출한 휴가원에 숨김` : "",
   ]
     .filter(Boolean)
     .join(" · ");

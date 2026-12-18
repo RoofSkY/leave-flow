@@ -3,7 +3,9 @@ import {
   addDays,
   dayMinutesOf,
   editBaseInput,
+  formatDotDate,
   formatPeriod,
+  leaveAppliedOnInput,
   leavePreviewInput,
   leaveRequestInput,
   type LeaveRequest,
@@ -24,6 +26,9 @@ import {
   describeRequest,
   evaluateItems,
   insertItems,
+  overlapMessage,
+  overlappingLeaves,
+  savedRequestWarnings,
   scheduleOf,
   warningItemsOf,
 } from "../services/leaveRequests.ts";
@@ -40,10 +45,10 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
     if (!r) throw notFound("휴가원을 찾을 수 없습니다.");
     return r;
   };
-  /** 영구 삭제된 직원의 휴가원은 보기·출력만 */
+  /** 영구 삭제된 직원의 휴가원은 보기·출력과 제출일 수정만 */
   const assertEmployeeKept = (r: LeaveRequest) => {
     if (r.employeeDeleted) {
-      throw conflict("영구 삭제된 직원의 휴가원은 수정·취소·복구할 수 없습니다. (보기·출력만 가능)");
+      throw conflict("영구 삭제된 직원의 휴가원은 수정·취소·복구할 수 없습니다. (보기·출력과 제출일 수정만 가능)");
     }
   };
   const findEmployee = (id: number) => {
@@ -115,17 +120,23 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
     const employee = findEmployee(input.employeeId);
     const excludeId = input.excludeRequestId ?? null;
     let allowInactive = new Set<number>();
+    // 잔여 기준 = 제출일: 작성 창에서 고른 날, 없으면 새 휴가원은 오늘(저장한 날), 수정 중이면 그 휴가원의 제출일
+    let order = { appliedOn: input.appliedOn ?? ctx.today(), id: excludeId };
+    // 근무 일정: 새 휴가원은 지금 직원 일정, 수정 중이면 그 휴가원에 저장된 일정
+    let schedule = scheduleOf(employee);
     if (excludeId !== null) {
       const existing = getLeaveRequest(db, excludeId);
       if (!existing) throw notFound("휴가원을 찾을 수 없습니다.");
       allowInactive = new Set(existing.items.map((i) => i.leaveTypeId));
+      order = { appliedOn: input.appliedOn ?? existing.appliedOn, id: excludeId };
+      schedule = scheduleOf(existing);
     }
     return buildPreview(
       db,
       employee.id,
-      scheduleOf(employee),
+      schedule,
       input.items,
-      excludeId,
+      order,
       allowInactive,
       ctx.today(),
       input.noDeduct ?? false,
@@ -152,7 +163,8 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
           employee.id,
           employee.name,
           employee.department,
-          ctx.today(),
+          // 제출일: 작성 창에서 고른 날, 없으면 저장한 날
+          input.appliedOn ?? ctx.today(),
           JSON.stringify(schedule.workDays),
           schedule.workStart,
           schedule.workEnd,
@@ -179,7 +191,8 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
         },
         now,
       );
-      return { request, warnings: collectWarnings(db, employee.id, warningItemsOf(evaluated), id, input.noDeduct) };
+      const order = { appliedOn: request.appliedOn, id };
+      return { request, warnings: collectWarnings(db, employee.id, warningItemsOf(evaluated), order, input.noDeduct) };
     });
     return reply.status(201).send(result);
   });
@@ -200,22 +213,28 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
     if (input.employeeId !== before.employeeId) {
       throw badRequest("휴가원의 직원은 바꿀 수 없습니다. 새 휴가원을 작성하세요.");
     }
-    const employee = findEmployee(before.employeeId);
-    const schedule = scheduleOf(employee);
-    const evaluated = evaluateItems(db, employee.id, input.items, schedule, new Set(before.items.map((i) => i.leaveTypeId)));
+    // 근무 일정은 처음 저장한 값 그대로 (직원의 근무 일정이 바뀌어도 그 전에 낸 휴가원은 그때 일정으로 검사·계산)
+    const schedule = scheduleOf(before);
+    const evaluated = evaluateItems(
+      db,
+      before.employeeId,
+      input.items,
+      schedule,
+      new Set(before.items.map((i) => i.leaveTypeId)),
+      before.id,
+    );
     assertItemsValid(evaluated);
+    const appliedOn = input.appliedOn ?? before.appliedOn;
 
     return transaction(db, (): LeaveSaveResult => {
       const now = ctx.now();
-      // 성명·소속·신청일자는 유지, 근무 일정은 수정 시점 값으로 다시 저장
+      // 성명·소속·근무 일정은 유지, 제출일은 보냈을 때만 바꿈
       execute(
         db,
-        `UPDATE leave_requests SET work_days = ?, work_start = ?, work_end = ?, reason = ?, emergency_contact = ?,
-           handover_note = ?, no_deduct = ?, updated_at = ? WHERE id = ?`,
+        `UPDATE leave_requests SET applied_on = ?, reason = ?,
+           emergency_contact = ?, handover_note = ?, no_deduct = ?, updated_at = ? WHERE id = ?`,
         [
-          JSON.stringify(schedule.workDays),
-          schedule.workStart,
-          schedule.workEnd,
+          appliedOn,
           input.reason,
           input.emergencyContact,
           input.handoverNote,
@@ -235,7 +254,10 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
           entityId: before.id,
           employeeId: before.employeeId,
           action: "update",
-          summary: describeRequest(request, "수정"),
+          summary:
+            appliedOn === before.appliedOn
+              ? describeRequest(request, "수정")
+              : `${describeRequest(request, "수정")}, 제출일 ${formatDotDate(before.appliedOn)} → ${formatDotDate(appliedOn)}`,
           before,
           after: request,
         },
@@ -243,7 +265,13 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
       );
       return {
         request,
-        warnings: collectWarnings(db, before.employeeId, warningItemsOf(evaluated), before.id, input.noDeduct),
+        warnings: collectWarnings(
+          db,
+          before.employeeId,
+          warningItemsOf(evaluated),
+          { appliedOn, id: before.id },
+          input.noDeduct,
+        ),
       };
     });
   });
@@ -278,11 +306,14 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
     });
   });
 
-  // 복구: 신청 상태로 돌리고 저장된 근무 일정 + 현재 공휴일·휴무일로 사용 시간 재계산
+  // 복구: 신청 상태로 돌리고 저장된 근무 일정 + 현재 공휴일·휴무일로 사용 시간 재계산.
+  // 그사이 같은 기간에 다른 휴가를 신청했으면 복구하지 않음 (겹친 시간이 두 번 차감되지 않게)
   app.post("/leave-requests/:id/restore", async (req) => {
     const before = findRequest(req.params);
     assertEmployeeKept(before);
     if (before.status === "active") throw conflict("취소되지 않은 휴가원입니다.");
+    const clash = overlappingLeaves(db, before.employeeId, before.items, before.id)[0];
+    if (clash) throw conflict(`${overlapMessage(clash)} 그 휴가를 취소하거나 고친 뒤 복구하세요.`);
     const schedule = scheduleOf(before);
     return transaction(db, (): LeaveSaveResult => {
       const now = ctx.now();
@@ -302,14 +333,7 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
             message: `${idx + 1}번째 항목(${item.leaveTypeName} ${formatPeriod(item.startAt, item.endAt)})은 사용 시간이 0입니다. 공휴일·휴무일을 확인하세요.`,
           });
         }
-        return {
-          no: idx + 1,
-          leaveTypeId: item.leaveTypeId,
-          startAt: item.startAt,
-          endAt: item.endAt,
-          minutesByYear: usage.byYear,
-          byDate: usage.byDate,
-        };
+        return { leaveTypeId: item.leaveTypeId, minutesByYear: usage.byYear, byDate: usage.byDate };
       });
       execute(db, "UPDATE leave_requests SET status = 'active', cancelled_at = NULL, updated_at = ? WHERE id = ?", [
         now,
@@ -335,11 +359,43 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
         db,
         before.employeeId,
         items.filter((i) => Object.keys(i.minutesByYear).length > 0),
-        before.id,
+        { appliedOn: before.appliedOn, id: before.id },
         before.noDeduct,
         dayMinutesOf(schedule),
       );
       return { request, warnings: [...warnings, ...zeroWarnings] };
+    });
+  });
+
+  // 제출일만 수정 (항목·근무 일정·사용 시간은 그대로). 잔여 기준일·낸 순서가 바뀌므로 출력했으면 다시 출력 필요
+  app.put("/leave-requests/:id/applied-on", async (req) => {
+    const before = findRequest(req.params);
+    const { appliedOn } = parseInput(leaveAppliedOnInput, req.body);
+    const { baseUpdatedAt } = parseInput(editBaseInput, req.body);
+    // 영구 삭제된 직원의 휴가원도 제출일만은 고칠 수 있음 (기존 휴가원의 제출일을 손으로 바로잡을 수 있게)
+    if (baseUpdatedAt !== before.updatedAt) {
+      throw conflict("다른 사람이 이 휴가원을 먼저 수정했습니다. 창을 닫고 다시 열어 바뀐 내용을 확인한 뒤 수정하세요.");
+    }
+    if (appliedOn === before.appliedOn) return { request: before, warnings: [] } satisfies LeaveSaveResult;
+    return transaction(db, (): LeaveSaveResult => {
+      const now = ctx.now();
+      execute(db, "UPDATE leave_requests SET applied_on = ?, updated_at = ? WHERE id = ?", [appliedOn, now, before.id]);
+      const request = getLeaveRequest(db, before.id)!;
+      writeAudit(
+        db,
+        clientIp(req),
+        {
+          entity: "leave_request",
+          entityId: before.id,
+          employeeId: before.employeeId,
+          action: "update",
+          summary: `${describeRequest(request, "제출일 수정")} ${formatDotDate(before.appliedOn)} → ${formatDotDate(appliedOn)}`,
+          before,
+          after: request,
+        },
+        now,
+      );
+      return { request, warnings: savedRequestWarnings(db, request) };
     });
   });
 

@@ -23,7 +23,7 @@ import {
   type QuickRange,
   type WorkSchedule,
 } from "@leave-flow/shared";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { EmployeeFilterInline, NO_FILTER, filterMatches } from "../form/EmployeeFilter.tsx";
 import { DateInput, LeaveTypeSelect, PhoneInput, TimeSelect } from "../form/index.tsx";
@@ -72,6 +72,8 @@ interface Draft {
   handoverNote: string;
   /** 미차감: 이 휴가원의 사용은 잔여에서 빼지 않음 */
   noDeduct: boolean;
+  /** 제출일 (새 휴가원은 오늘이 기본). 잔여·숨김·경고의 기준 */
+  appliedOn: string;
 }
 
 const MAX_ITEMS = 20;
@@ -85,7 +87,12 @@ const QUICK: [QuickRange, string][] = [
 
 /** 숨김 날짜(특정 날짜·첫 부여 후 기간)가 지난 종류를 그 뒤 날짜에 골랐을 때 */
 function dateHiddenMessage(t: LeaveType, lastDay: string): string {
-  return `${leaveTypeLabel(t)}은(는) ${formatDotDate(lastDay)}까지의 휴가에만 쓸 수 있습니다.`;
+  return `${leaveTypeLabel(t)}은(는) 제출일이 ${formatDotDate(lastDay)}까지인 휴가원에서만 쓸 수 있습니다.`;
+}
+
+/** 남은 양이 없으면 숨기는 종류를 골랐는데 제출일에 남은 양이 없을 때 (제출일을 바꾼 때 등) */
+function emptyHiddenMessage(t: LeaveType, submitDate: string): string {
+  return `${leaveTypeLabel(t)}은(는) 제출일 ${formatDotDate(submitDate)} 기준 남은 양이 없어 쓸 수 없습니다.`;
 }
 
 let itemSeq = 0;
@@ -127,6 +134,9 @@ function toInput(it: ItemDraft) {
     manualMinutes: it.manualMinutes !== null && manualValid(it.manualMinutes) ? it.manualMinutes : null,
   };
 }
+
+/** 근무 일정 비교용 글 */
+const scheduleText = (s: WorkSchedule) => `${s.workDays.join(",")} ${s.workStart}~${s.workEnd}`;
 
 /** 직원을 고르면 비어 있는 시각은 근무시간으로 채우고, 근무시간 밖 시각은 안으로 당김 */
 function fitToSchedule(it: ItemDraft, s: WorkSchedule): ItemDraft {
@@ -195,7 +205,7 @@ export function LeaveEditor({
   );
 }
 
-function initialDraft(target: EditorTarget, types: LeaveType[]): Draft {
+function initialDraft(target: EditorTarget): Draft {
   if (target.mode === "edit") {
     const r = target.request;
     return {
@@ -214,6 +224,7 @@ function initialDraft(target: EditorTarget, types: LeaveType[]): Draft {
       emergencyContact: r.emergencyContact,
       handoverNote: r.handoverNote,
       noDeduct: r.noDeduct,
+      appliedOn: r.appliedOn,
     };
   }
   const p = target.prefill;
@@ -222,7 +233,7 @@ function initialDraft(target: EditorTarget, types: LeaveType[]): Draft {
     employeeId: null,
     items: [
       newItem({
-        leaveTypeId: types.find((t) => t.active)?.id ?? null,
+        leaveTypeId: null,
         startDate,
         endDate: p?.endDate ?? startDate,
         startTime: p?.startTime ?? "",
@@ -233,6 +244,7 @@ function initialDraft(target: EditorTarget, types: LeaveType[]): Draft {
     emergencyContact: "",
     handoverNote: "",
     noDeduct: false,
+    appliedOn: localToday(),
   };
 }
 
@@ -252,7 +264,7 @@ function EditorForm({
   onSaved: (request: LeaveRequest) => void;
 }) {
   const editing = target.mode === "edit" ? target.request : null;
-  const [initial] = useState(() => initialDraft(target, types));
+  const [initial] = useState(() => initialDraft(target));
   const [draft, setDraft] = useState<Draft>(initial);
   const [saving, setSaving] = useState(false);
   const qc = useQueryClient();
@@ -265,64 +277,70 @@ function EditorForm({
     : employees.filter((e) => filterMatches(filter, e));
 
   const employee = employees.find((e) => e.id === draft.employeeId) ?? null;
-  // 1일 = 그 직원의 하루 근무시간
-  const fmt = (m: number) => formatLeaveMinutes(m, dayMinutesOf(employee));
-  const times = useMemo(() => (employee ? selectableLeaveTimes(employee) : []), [employee]);
+  // 근무 일정: 새 휴가원은 지금 직원 일정, 수정 중이면 휴가원에 저장된 일정 (근무 일정이 바뀌기 전에 낸 휴가원은 그때 일정으로)
+  const schedule: WorkSchedule | null = editing ?? employee;
+  // 1일 = 그 일정의 하루 근무시간
+  const fmt = (m: number) => formatLeaveMinutes(m, dayMinutesOf(schedule));
+  const times = useMemo(() => (schedule ? selectableLeaveTimes(schedule) : []), [schedule]);
   const typeById = useMemo(() => new Map(types.map((t) => [t.id, t])), [types]);
-  // 숨김 판단은 항목마다 그 휴가 시작일(아직 없으면 오늘) 기준
-  const today = localToday();
-  const itemDate = (it: ItemDraft) => (isDateString(it.startDate) ? it.startDate : today);
-  const balanceDates = [...new Set(draft.items.map(itemDate))].sort();
-  const balancesAt = useBalancesAt(draft.employeeId, balanceDates);
-  const rowAt = (date: string, typeId: number) => balancesAt.get(date)?.find((b) => b.leaveTypeId === typeId);
-  // 남은 양이 없으면 숨김: 그 날짜에 그 직원의 잔여가 없으면 뺌 (잔여를 불러오기 전에는 숨기지 않음)
-  const emptyHidden = (t: LeaveType, it: ItemDraft) => {
+  // 숨김 판단은 휴가원 제출일 기준 (작성 창에서 고른 날. 새 휴가원은 오늘, 수정 중이면 그 휴가원의 제출일이 기본)
+  const submitDate = draft.appliedOn;
+  const balancesQ = useBalancesAt(draft.employeeId, submitDate, editing?.id ?? null);
+  const rowOf = (typeId: number) => balancesQ.data?.find((b) => b.leaveTypeId === typeId);
+  // 남은 양이 없으면 숨김: 제출일에 그 직원의 잔여가 없으면 뺌 (잔여를 불러오기 전에는 숨기지 않음)
+  const emptyHidden = (t: LeaveType) => {
     if (!t.hideWhenEmpty) return false;
-    const r = rowAt(itemDate(it), t.id)?.remainingMinutes;
+    const r = rowOf(t.id)?.remainingMinutes;
     return r !== undefined && r !== null && r <= 0;
   };
-  // 특정 날짜 후 숨김·첫 부여 후 기간 숨김: 그 종류를 고를 수 있는 마지막 휴가 날짜 (둘 다 있으면 이른 쪽)
-  const firstGrantOf = new Map([...balancesAt.values()].flat().map((b) => [b.leaveTypeId, b.firstGrantDate]));
+  // 특정 날짜 후 숨김·첫 부여 후 기간 숨김: 그 종류를 고를 수 있는 마지막 제출일 (둘 다 있으면 이른 쪽)
   const lastDayOf = (t: LeaveType): string | null => {
-    const days = [t.hideAfterDate, leaveTypeShownUntil(t, firstGrantOf.get(t.id))].filter((d) => d !== null);
+    const days = [t.hideAfterDate, leaveTypeShownUntil(t, rowOf(t.id)?.firstGrantDate)].filter((d) => d !== null);
     return days.length ? days.sort()[0]! : null;
   };
-  const dateHidden = (t: LeaveType, it: ItemDraft) => {
+  const dateHidden = (t: LeaveType) => {
     const last = lastDayOf(t);
-    return last !== null && itemDate(it) > last;
+    return last !== null && submitDate > last;
   };
   const keptTypeId = (id: number) => !!editing?.items.some((i) => i.leaveTypeId === id);
   // 고를 수 있는 종류: 그 직원에게 적용되는 종류 + 수정 중인 휴가원에 이미 있던 종류
   const typeOptions = types.filter((t) => keptTypeId(t.id) || !employee || leaveTypeAppliesTo(t, employee));
-  /** 항목마다 고를 수 있는 종류: 그 날짜에 숨기지 않은 종류 (고른 종류는 남겨 무엇이 문제인지 보이게 함) */
+  /** 항목마다 고를 수 있는 종류: 제출일에 숨기지 않은 종류 (고른 종류는 남겨 무엇이 문제인지 보이게 함) */
   const itemTypeOptions = (it: ItemDraft) =>
-    typeOptions.filter(
-      (t) => t.id === it.leaveTypeId || keptTypeId(t.id) || (!dateHidden(t, it) && !emptyHidden(t, it)),
-    );
-  // 고른 종류가 그 날짜에 남은 양이 없어 숨겨지면 (직원·날짜를 고른 뒤 잔여를 불러왔을 때) 그 항목에서 고를 수 있는 첫 종류로
-  const freeTypeId = (it: ItemDraft) =>
-    typeOptions.find((t) => t.active && !keptTypeId(t.id) && !dateHidden(t, it) && !emptyHidden(t, it))?.id ??
+    typeOptions.filter((t) => t.id === it.leaveTypeId || keptTypeId(t.id) || (!dateHidden(t) && !emptyHidden(t)));
+  // 직원을 고른 뒤 처음 잔여를 불러왔을 때만: 고른 종류가 남은 양이 없어 숨겨지면 고를 수 있는 첫 종류로
+  // (그 뒤 제출일을 바꿔 숨겨지면 바꾸지 않고 안내 문구, 저장은 막음 → hiddenPick)
+  const freeTypeId =
+    typeOptions.find((t) => t.active && !keptTypeId(t.id) && !dateHidden(t) && !emptyHidden(t))?.id ??
     typeOptions.find((t) => t.active && keptTypeId(t.id))?.id ??
     null;
   const staleSwap = draft.items
     .map((it) => {
       const t = it.leaveTypeId === null ? undefined : typeById.get(it.leaveTypeId);
-      return t && !keptTypeId(t.id) && emptyHidden(t, it) ? [it.key, freeTypeId(it)] : null;
+      return t && !keptTypeId(t.id) && emptyHidden(t) ? [it.key, freeTypeId] : null;
     })
     .filter((x) => x !== null);
   const staleKey = JSON.stringify(staleSwap);
-  useEffect(() => {
+  const balancesLoaded = balancesQ.data !== undefined;
+  const swappedFor = useRef<number | null>(null); // 처음 잔여로 종류를 맞춘 직원
+  // 화면에 그리기 전에 바꿔 안내 문구가 잠깐 보이지 않게
+  useLayoutEffect(() => {
+    if (draft.employeeId === null) swappedFor.current = null; // '변경'으로 직원을 다시 고르면 다시 맞춤
+    if (!balancesLoaded || swappedFor.current === draft.employeeId) return;
+    swappedFor.current = draft.employeeId;
     const swap = new Map(JSON.parse(staleKey) as [number, number | null][]);
     if (swap.size === 0) return;
     setDraft((d) => ({
       ...d,
       items: d.items.map((it) => (swap.has(it.key) ? { ...it, leaveTypeId: swap.get(it.key)! } : it)),
     }));
-  }, [staleKey]); // 숨길 항목이 바뀔 때만
-  /** 고른 종류가 그 항목 날짜에 숨김 날짜를 넘었으면 안내 문구 (수정 중인 휴가원에 있던 종류는 그대로 둠, 저장은 막음) */
-  const dateHiddenPick = (it: ItemDraft): string | null => {
+  }, [balancesLoaded, draft.employeeId, staleKey]);
+  /** 고른 종류가 제출일에 숨겨지면 안내 문구 (날짜 조건·남은 양 없음. 수정 중인 휴가원에 있던 종류는 그대로 둠, 저장은 막음) */
+  const hiddenPick = (it: ItemDraft): string | null => {
     const t = it.leaveTypeId === null ? undefined : typeById.get(it.leaveTypeId);
-    return t && !keptTypeId(t.id) && dateHidden(t, it) ? dateHiddenMessage(t, lastDayOf(t)!) : null;
+    if (!t || keptTypeId(t.id)) return null;
+    if (dateHidden(t)) return dateHiddenMessage(t, lastDayOf(t)!);
+    return emptyHidden(t) ? emptyHiddenMessage(t, submitDate) : null;
   };
   // 표시 이름으로 보이고, 목록 안에서 겹치면 관리 이름으로 구별
   const typeLabel = distinctLeaveTypeLabels(typeOptions);
@@ -347,10 +365,11 @@ function EditorForm({
         body: {
           employeeId: draft.employeeId,
           items: complete.map((idx) => toInput(draft.items[idx]!)),
-          // 경고 문구(항목끼리 겹침)의 번호를 화면 번호와 맞춤
+          // 오류 문구(항목끼리 겹침)의 번호를 화면 번호와 맞춤
           itemNos: complete.map((idx) => idx + 1),
           excludeRequestId: editing?.id ?? null,
           noDeduct: draft.noDeduct,
+          appliedOn: draft.appliedOn,
         },
         indexes: complete,
       })
@@ -388,6 +407,8 @@ function EditorForm({
     const pos = preview.indexes.indexOf(idx);
     return pos >= 0 ? (preview.data.items[pos] ?? null) : null;
   };
+  // 숨긴 종류를 골랐거나 오류가 있는 항목이 있으면 저장이 막힘 (경고 상자에 '저장은 할 수 있습니다'를 쓰지 않음)
+  const itemBlocked = draft.items.some((it, idx) => hiddenPick(it) || previewItem(idx)?.error);
 
   /* ---------- 입력 ---------- */
   const setItem = (key: number, patch: Partial<ItemDraft> | ((it: ItemDraft) => Partial<ItemDraft>)) =>
@@ -424,16 +445,16 @@ function EditorForm({
     setDraft((d) => {
       const last = d.items[d.items.length - 1];
       const date = last?.endDate || localToday();
-      const base = newItem({ leaveTypeId: last?.leaveTypeId ?? null, startDate: date, endDate: date });
-      return { ...d, items: [...d.items, employee ? fitToSchedule(base, employee) : base] };
+      const base = newItem({ leaveTypeId: null, startDate: date, endDate: date });
+      return { ...d, items: [...d.items, schedule ? fitToSchedule(base, schedule) : base] };
     });
 
   const removeItem = (key: number) => setDraft((d) => ({ ...d, items: d.items.filter((it) => it.key !== key) }));
 
   // 종일: 여러 날 범위는 그대로 두고 시각만 근무시간으로. 반차(오전·오후)는 하루짜리 항목에서만 (버튼을 막아 둠)
   const applyQuick = (key: number, range: QuickRange) => {
-    if (!employee) return;
-    const q = quickRangeTimes(employee, range);
+    if (!schedule) return;
+    const q = quickRangeTimes(schedule, range);
     setItem(key, (it) => ({
       startTime: q.start,
       endTime: q.end,
@@ -475,9 +496,9 @@ function EditorForm({
       toast(`${missing + 1}번째 항목의 휴가 종류와 기간을 모두 입력하세요.`, "error");
       return;
     }
-    const hiddenIdx = draft.items.findIndex((it) => dateHiddenPick(it));
+    const hiddenIdx = draft.items.findIndex((it) => hiddenPick(it));
     if (hiddenIdx >= 0) {
-      toast(`${hiddenIdx + 1}번째 항목: ${dateHiddenPick(draft.items[hiddenIdx]!)}`, "error");
+      toast(`${hiddenIdx + 1}번째 항목: ${hiddenPick(draft.items[hiddenIdx]!)}`, "error");
       return;
     }
     const badManual = draft.items.findIndex((it) => it.manualMinutes !== null && !manualValid(it.manualMinutes));
@@ -500,6 +521,7 @@ function EditorForm({
       emergencyContact: draft.emergencyContact,
       handoverNote: draft.handoverNote,
       noDeduct: draft.noDeduct,
+      appliedOn: draft.appliedOn,
     };
     setSaving(true);
     try {
@@ -523,7 +545,7 @@ function EditorForm({
   const dateFlag = (date: string) => {
     if (!isDateString(date)) return null;
     const holiday = holidayByDate.get(date);
-    if (employee && !employee.workDays.includes(weekdayOf(date))) {
+    if (schedule && !schedule.workDays.includes(weekdayOf(date))) {
       return <span className="lf-dt-flag is-bad">{WEEKDAY_LABELS[weekdayOf(date)]}요일 · 근무 요일이 아닙니다</span>;
     }
     if (holiday) return <span className="lf-dt-flag is-holiday">{holiday} · 휴가 시간에서 빠집니다</span>;
@@ -532,7 +554,7 @@ function EditorForm({
 
   const itemResult = (it: ItemDraft, idx: number) => {
     if (!isComplete(it)) return <span className="faint">휴가 종류와 기간을 입력하세요.</span>;
-    const hiddenMessage = dateHiddenPick(it);
+    const hiddenMessage = hiddenPick(it);
     if (hiddenMessage) return <span className="lf-err">{hiddenMessage}</span>;
     const p = previewItem(idx);
     if (!p) return <span className="faint">계산 중…</span>;
@@ -598,15 +620,30 @@ function EditorForm({
           </div>
           {employeeOptions.length === 0 && <span className="muted">필터에 맞는 직원이 없습니다.</span>}
         </FieldGroup>
-        {employee && (
+        {schedule && (
           <div className="lf-emp-meta muted">
-            근무 {employee.workDays.map((d) => WEEKDAY_LABELS[d]).join("·")} {employee.workStart}~{employee.workEnd}
+            근무 {schedule.workDays.map((d) => WEEKDAY_LABELS[d]).join("·")} {schedule.workStart}~{schedule.workEnd}
+            {editing && employee && scheduleText(employee) !== scheduleText(editing) && " (이 휴가원을 낼 때의 근무 일정)"}
           </div>
         )}
 
         {/* 직원을 고른 뒤에 휴가 입력 */}
-        {employee && (
+        {employee && schedule && (
           <>
+            <Field
+              label="제출일"
+              required
+              className="lf-applied-on"
+              hint="잔여·고를 수 있는 휴가 종류·경고는 제출일 기준입니다."
+            >
+              {/* 비우면 원래 날짜로 (제출일은 늘 있음) */}
+              <DateInput
+                value={draft.appliedOn}
+                ariaLabel="제출일"
+                onChange={(v) => v && setDraft((d) => ({ ...d, appliedOn: v }))}
+              />
+            </Field>
+
             <div>
               <div className="lf-section-head">
                 <span className="section-title">휴가 항목</span>
@@ -632,7 +669,7 @@ function EditorForm({
                         </div>
                         <div className="lf-quick" role="group" aria-label={`${n}번째 항목 빠른 선택`}>
                           {QUICK.map(([range, label]) => {
-                            const q = quickRangeTimes(employee, range);
+                            const q = quickRangeTimes(schedule, range);
                             const multiDay = isDateString(it.endDate) && it.endDate !== it.startDate;
                             const halfOnMultiDay = range !== "full" && multiDay;
                             const on = !halfOnMultiDay && it.startTime === q.start && it.endTime === q.end;
@@ -719,7 +756,7 @@ function EditorForm({
                           <span className="lf-dt-label">직접 입력</span>
                           <LeaveAmountInput
                             value={it.manualMinutes}
-                            dayMinutes={dayMinutesOf(employee)}
+                            dayMinutes={dayMinutesOf(schedule)}
                             invalid={!manualValid(it.manualMinutes)}
                             ariaLabel={`${n}번째 항목 사용 시간`}
                             onChange={(m) => setItem(it.key, { manualMinutes: m })}
@@ -750,8 +787,9 @@ function EditorForm({
               preview={preview?.data ?? null}
               stale={stale}
               error={previewError}
+              blocked={itemBlocked}
               typeById={typeById}
-              dayMinutes={dayMinutesOf(employee)}
+              dayMinutes={dayMinutesOf(schedule)}
             />
 
             <Field label="휴가사유" required>
@@ -794,12 +832,15 @@ function PreviewPanel({
   preview,
   stale,
   error,
+  blocked,
   typeById,
   dayMinutes,
 }: {
   preview: LeavePreview | null;
   stale: boolean;
   error: unknown;
+  /** 저장이 막힌 항목이 있음 (경고 상자에 '저장은 할 수 있습니다'를 쓰지 않음) */
+  blocked: boolean;
   typeById: Map<number, LeaveType>;
   /** 1일 = 그 직원의 하루 근무시간 */
   dayMinutes: number;
@@ -810,14 +851,12 @@ function PreviewPanel({
   // 표시 이름 (겹치면 관리 이름)
   const rowLabel = distinctLeaveTypeLabels(preview?.balancesBefore ?? []);
   const labelById = new Map(preview?.balancesBefore.map((b) => [b.leaveTypeId, rowLabel(b)]) ?? []);
-  // 잔여 줄의 year 는 정한 날짜 소멸이면 기간 이름이라 서버가 정한 기준 연도를 씀
-  const year = preview?.year;
 
   return (
     <div className="lf-preview">
       <div className="lf-preview-head">
         <span className="section-title">이번 사용 · 잔여</span>
-        {year && <span className="muted">{year}년 기준</span>}
+        {preview && <span className="muted">제출일 {formatDotDate(preview.appliedOn).replace(/\.$/, "")} 기준</span>}
       </div>
       {error ? (
         <ErrorText error={error} />
@@ -877,7 +916,7 @@ function PreviewPanel({
           {preview.warnings.length > 0 && (
             <Callout tone="warning">
               <div>
-                <strong>확인해 주세요. (저장은 할 수 있습니다)</strong>
+                <strong>확인해 주세요.{blocked ? "" : " (저장은 할 수 있습니다)"}</strong>
                 <ul className="lf-warnings">
                   {preview.warnings.map((w, i) => (
                     <li key={i}>{w.message}</li>

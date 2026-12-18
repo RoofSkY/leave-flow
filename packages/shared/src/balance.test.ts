@@ -6,6 +6,7 @@ import {
   expirePeriodYearOf,
   grantExpiryDate,
   type BalanceTypeInfo,
+  type BalanceUsage,
 } from "./balance.ts";
 
 const annual: BalanceTypeInfo = { id: 1, name: "연차", deducts: true, balanceMode: "yearly", sortOrder: 1 };
@@ -43,6 +44,37 @@ describe("computeBalances", () => {
       [{ leaveTypeId: 2, minutesByYear: { "2025": 120, "2026": 60, "2027": 30 } }],
     );
     expect(rows[0]).toMatchObject({ grantedMinutes: 750, usedMinutes: 180, remainingMinutes: 570 });
+  });
+
+  it("allYearsUsage: 누적·소진은 이후 연도 사용도 셈 (휴가원 낸 순서 기준), 연도별은 그대로", () => {
+    const grants = [
+      { leaveTypeId: 1, grantDate: "2026-01-01", minutes: 7200 },
+      { leaveTypeId: 2, grantDate: "2025-05-01", minutes: 600 },
+      { leaveTypeId: 2, grantDate: "2026-03-01", minutes: 150 },
+    ];
+    const usages: BalanceUsage[] = [
+      { leaveTypeId: 1, minutesByYear: { "2026": 480, "2027": 960 } },
+      { leaveTypeId: 2, minutesByYear: { "2025": 120, "2026": 60, "2027": 30 } },
+    ];
+    const rows = computeBalances(2026, [annual, comp], grants, [], usages, { allYearsUsage: true });
+    expect(rows[0]).toMatchObject({ usedMinutes: 480, remainingMinutes: 6720 });
+    expect(rows[1]).toMatchObject({ grantedMinutes: 750, usedMinutes: 210, remainingMinutes: 540 });
+  });
+
+  it("allYearsUsage: 기준 연도 뒤 해의 기존 잔여는 넣지 않고, 그 기준일자 전의 그 해 사용도 누적에 셈", () => {
+    // 2026-12-17에 낸 2027-01-05 휴가원. 나중에 2027 기존 잔여(기준일자 01-31)를 넣어도 이 양식은 그대로
+    const opening = { leaveTypeId: 2, year: 2027, baseDate: "2027-01-31", totalGrantedMinutes: 1440, usedMinutes: 480 };
+    const usage = {
+      leaveTypeId: 2,
+      minutesByYear: { "2027": 480 },
+      byDate: [{ date: "2027-01-05", minutes: 480 }],
+      current: true,
+    };
+    const r = computeBalances(2026, [comp], [{ leaveTypeId: 2, grantDate: "2026-11-02", minutes: 1440 }], [opening], [usage], {
+      date: "2026-12-17",
+      allYearsUsage: true,
+    })[0]!;
+    expect(r).toMatchObject({ grantedMinutes: 1440, usedMinutes: 480, remainingMinutes: 960, currentMinutes: 480 });
   });
 
   it("소진: 누적과 같이 그 해까지 전체 합계", () => {
@@ -360,14 +392,15 @@ describe("부여 후 기간이 지나면 소멸", () => {
       { date: "2026-11-10" },
     )[0]!;
     expect(both).toMatchObject({ grantedMinutes: 0, usedMinutes: 480, remainingMinutes: -480 });
-    // 기준일 뒤에만 생긴 빚을 기준일 뒤 부여가 갚으면 기준일 잔여는 그대로
+    // 잔여 현황(오늘 기준): 기준일 뒤에만 생긴 빚을 기준일 뒤 부여가 갚으면 기준일 잔여는 그대로
+    // (휴가원 기준일로 볼 때는 기준일 뒤 부여를 넣지 않음)
     const later = computeBalances(
       2026,
       [comp6],
       [grant("2026-09-01", 480), grant("2026-12-20", 480)],
       [],
       [use("2026-12-10", 960)],
-      { date: "2026-11-10" },
+      { today: "2026-11-10" },
     )[0]!;
     expect(later).toMatchObject({ grantedMinutes: 480, usedMinutes: 480, remainingMinutes: 0 });
     // 기준일 뒤에 신청해 둔 휴가로 생긴 빚이 그 해 말까지 남으면 미리 뺌
@@ -394,6 +427,62 @@ describe("부여 후 기간이 지나면 소멸", () => {
     });
   });
 
+  it("출력하는 휴가원 몫의 부족: 기준일에 쓸 수 있는 부여가 모두 소멸한 뒤면 휴가현황 밖, 쓸 수 있는 부여가 없으면 부족", () => {
+    const mine = (date: string, minutes: number) => ({ ...use(date, minutes), current: true });
+    // 06-01 부여는 11-30까지 → 12-21은 11-10 휴가현황 밖 (금회·사용에 넣지 않음)
+    const outside = computeBalances(2026, [comp6], [grant("2026-06-01", 480)], [], [mine("2026-12-21", 480)], {
+      date: "2026-11-10",
+    })[0]!;
+    expect(outside).toMatchObject({ grantedMinutes: 480, usedMinutes: 0, remainingMinutes: 480, currentMinutes: 0 });
+    // 기준일에 쓸 수 있는 부여가 없으면 이 휴가원이 부족한 것
+    const short = computeBalances(2026, [comp6], [], [], [mine("2026-11-20", 480)], { date: "2026-11-10" })[0]!;
+    expect(short).toMatchObject({ grantedMinutes: 0, usedMinutes: 480, remainingMinutes: -480, currentMinutes: 480 });
+  });
+
+  it("제출일에 쓸 수 있는 부여가 없으면 이번 휴가원의 다음 해 사용도 부족 (다른 휴가원의 것은 넣지 않음)", () => {
+    const mine = (date: string, minutes: number) => ({ ...use(date, minutes), current: true });
+    // 12-28에 낸 2027-01-05 휴가원. 부여가 없거나 03-01 부여(08-31 소멸)만 있음
+    for (const grants of [[], [grant("2026-03-01", 480)]]) {
+      const r = computeBalances(2026, [comp6], grants, [], [mine("2027-01-05", 480)], { date: "2026-12-28" })[0]!;
+      expect(r).toMatchObject({ grantedMinutes: 0, usedMinutes: 480, remainingMinutes: -480, currentMinutes: 480 });
+    }
+    expect(computeBalances(2026, [comp6], [], [], [use("2027-01-05", 480)], { date: "2026-12-28" })[0]).toMatchObject({
+      usedMinutes: 0,
+      remainingMinutes: 0,
+    });
+  });
+
+  it("늦게 낸 앞 날짜 휴가가 먼저 소멸하는 부여를 가져가 먼저 낸 휴가원을 다른 부여로 밀어내면, 그만큼 금회 (휴가현황 밖 아님)", () => {
+    const month1: BalanceTypeInfo = { ...comp6, validMonths: 1 };
+    const mine = (date: string, minutes: number) => ({ ...use(date, minutes), current: true });
+    // 11-16 부여(12-15까지), 12-01 부여(12-31까지). 12-09에 12-10 휴가원 O, 12-20에 12-08 휴가원 C를 냄
+    const grants = [grant("2026-11-16", 480), grant("2026-12-01", 480)];
+    const o = computeBalances(2026, [month1], grants, [], [mine("2026-12-10", 480)], { date: "2026-12-09" })[0]!;
+    expect(o).toMatchObject({ grantedMinutes: 960, usedMinutes: 480, remainingMinutes: 480, currentMinutes: 480 });
+    // C가 11-16 부여(12-20에는 소멸)를 쓰고 O는 12-01 부여로 밀림 → C 때문에 12-20 잔여가 1일 줆
+    const c = computeBalances(2026, [month1], grants, [], [use("2026-12-10", 480), mine("2026-12-08", 480)], {
+      date: "2026-12-20",
+    })[0]!;
+    expect(c).toMatchObject({ grantedMinutes: 480, usedMinutes: 480, remainingMinutes: 0, currentMinutes: 480 });
+  });
+
+  it("제출일 기준으로 볼 때 다음 해 기존 잔여는 넣지 않음 (그 기준일자로 사용을 덮거나 부족을 갚지 않음)", () => {
+    const year12: BalanceTypeInfo = { ...comp6, validMonths: 12 };
+    const mine = (date: string, minutes: number) => ({ ...use(date, minutes), current: true });
+    // 10-01 2일 부여(2027-09-30까지). 12-20에 낸 2027-01-05 휴가원. 나중에 2027 기존 잔여(기준일자 01-15)를 넣어도 그대로
+    const opening2027 = { leaveTypeId: 5, year: 2027, baseDate: "2027-01-15", totalGrantedMinutes: 1440, usedMinutes: 480 };
+    const crossing = computeBalances(2026, [year12], [grant("2026-10-01", 960)], [opening2027], [mine("2027-01-05", 480)], {
+      date: "2026-12-20",
+    })[0]!;
+    expect(crossing).toMatchObject({ grantedMinutes: 960, usedMinutes: 480, remainingMinutes: 480, currentMinutes: 480 });
+    // 04-01 4시간 부여(2027-03-31까지). 06-20에 낸 11-02 하루 → 4시간 부족. 2027 기존 잔여(기준일자 01-11)가 그 부족을 갚지 않음
+    const opening = { leaveTypeId: 5, year: 2027, baseDate: "2027-01-11", totalGrantedMinutes: 480, usedMinutes: 0 };
+    const short = computeBalances(2026, [year12], [grant("2026-04-01", 240)], [opening], [mine("2026-11-02", 480)], {
+      date: "2026-06-20",
+    })[0]!;
+    expect(short).toMatchObject({ grantedMinutes: 240, usedMinutes: 480, remainingMinutes: -240, currentMinutes: 480 });
+  });
+
   it("기존 잔여량은 그 연도 안이면 기준일자 전 날짜에도 쓸 수 있는 부여로 봄 (연도별과 같게)", () => {
     const opening = { leaveTypeId: 5, year: 2026, baseDate: "2026-10-19", totalGrantedMinutes: 7200, usedMinutes: 2400 };
     // 03-01 부여는 기준일자 전이라 이미 총 부여량에 들어 있음
@@ -401,29 +490,28 @@ describe("부여 후 기간이 지나면 소멸", () => {
     expect(before).toMatchObject({ grantedMinutes: 7200, usedMinutes: 2400, remainingMinutes: 4800 });
   });
 
-  it("출력하는 휴가원 몫(current 사용): 그날 쓸 수 있는 부여에서 쓴 양 + 그 휴가원이 만든 부족분", () => {
+  it("출력하는 휴가원 몫(current 사용): 그 휴가원을 넣어서 늘어난 사용 (제출일 기준은 제출일 뒤 부여가 없음)", () => {
     const mine = (date: string, minutes: number) => ({ ...use(date, minutes), current: true });
-    // 날짜가 이른 휴가원(11-02)을 나중에 내도 10-01 부여에서 쓴 1일이 금회. 뒤 날짜 휴가원 하나는 11-05 부여로 밀림
+    // 날짜가 이른 휴가원(11-02)을 나중에 내면 10-01 부여를 먼저 써서, 먼저 낸 뒤 날짜 휴가원 하나(11-16)가 부족해짐 → 그 1일이 금회
     const shifted = computeBalances(
       2026,
       [comp6],
-      [grant("2026-10-01", 960), grant("2026-11-05", 1440)],
+      [grant("2026-10-01", 960)],
       [],
       [use("2026-11-09", 480), use("2026-11-16", 480), mine("2026-11-02", 480)],
       { date: "2026-11-02" },
     )[0]!;
-    expect(shifted).toMatchObject({ grantedMinutes: 960, usedMinutes: 960, currentMinutes: 480 });
-    // 부족분: 11-01 부여는 11-10이 씀. 기준일 뒤 부여(12-01)는 기준일 뒤 부족을 먼저 생긴 것(다른 휴가원 11-15)부터 갚음
-    // → 11-20 부족은 이 휴가원 몫
+    expect(shifted).toMatchObject({ grantedMinutes: 960, usedMinutes: 1440, remainingMinutes: -480, currentMinutes: 480 });
+    // 부족분: 11-01 부여는 이 휴가원의 11-10이 씀 → 다른 휴가원 11-15와 이 휴가원 11-20이 부족. 늘어난 사용 = 2일
     const debt = computeBalances(
       2026,
       [comp6],
-      [grant("2026-11-01", 480), grant("2026-12-01", 480)],
+      [grant("2026-11-01", 480)],
       [],
       [use("2026-11-15", 480), mine("2026-11-10", 480), mine("2026-11-20", 480)],
       { date: "2026-11-10" },
     )[0]!;
-    expect(debt).toMatchObject({ grantedMinutes: 480, usedMinutes: 960, currentMinutes: 960 });
+    expect(debt).toMatchObject({ grantedMinutes: 480, usedMinutes: 1440, currentMinutes: 960 });
     // 기존 잔여 기준일자(10-19)까지의 휴가는 기존 사용량에 들어 있어 누적에 다시 더하지 않지만 금회로는 보임 (연도별과 같게)
     const opening = { leaveTypeId: 5, year: 2026, baseDate: "2026-10-19", totalGrantedMinutes: 7200, usedMinutes: 2400 };
     const onBase = computeBalances(2026, [comp6], [], [opening], [mine("2026-10-19", 480)], { date: "2026-10-19" })[0]!;
@@ -432,6 +520,34 @@ describe("부여 후 기간이 지나면 소멸", () => {
     expect(computeBalances(2026, [comp6], [], [], [use("2026-11-10", 60)], { date: "2026-11-10" })[0]).not.toHaveProperty(
       "currentMinutes",
     );
+  });
+
+  it("금회는 이번 휴가원의 사용을 넘지 않음 (같은 해 기존 잔여의 기준일자가 제출일 뒤라 누적이 부족분을 두 번 셀 때도)", () => {
+    const mine = (date: string, minutes: number) => ({ ...use(date, minutes), current: true });
+    // 2026 기존 잔여(기준일자 06-15, 총 2일, 사용 4시간). 지난해 12-22 하루를 03-20에 냄
+    const opening = { leaveTypeId: 5, year: 2026, baseDate: "2026-06-15", totalGrantedMinutes: 960, usedMinutes: 240 };
+    const late = computeBalances(2026, [comp6], [], [opening], [mine("2025-12-22", 480)], { date: "2026-03-20" })[0]!;
+    expect(late.currentMinutes).toBe(480);
+    // 2025-10-01 4시간 부여가 있고 01-05에 냄
+    const partly = computeBalances(2026, [comp6], [grant("2025-10-01", 240)], [opening], [mine("2025-12-22", 480)], {
+      date: "2026-01-05",
+    })[0]!;
+    expect(partly.currentMinutes).toBe(480);
+  });
+
+  it("기준일을 주면 그날 뒤 부여는 넣지 않음 (부르는 쪽이 거르지 않아도)", () => {
+    const year12: BalanceTypeInfo = { ...comp6, validMonths: 12 };
+    const mine = (date: string, minutes: number) => ({ ...use(date, minutes), current: true });
+    // 07-01에 낸 07-15 휴가원. 08-01 부여는 제출일 뒤라 다른 휴가원의 09-01 사용을 받아 주지 않음
+    const r = computeBalances(
+      2026,
+      [year12],
+      [grant("2026-01-01", 480), grant("2026-08-01", 480)],
+      [],
+      [use("2026-09-01", 480), mine("2026-07-15", 480)],
+      { date: "2026-07-01" },
+    )[0]!;
+    expect(r).toMatchObject({ grantedMinutes: 480, usedMinutes: 960, remainingMinutes: -480, currentMinutes: 480 });
   });
 
   it("연도만 주면 올해는 오늘, 지난해는 12/31 기준. 기준일 뒤에 신청해 둔 휴가도 사용에 넣음 (해를 넘겨도 그 부여 소멸일까지)", () => {

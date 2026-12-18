@@ -15,6 +15,7 @@ import {
   insertEmployee,
   insertGrant,
   insertLeaveType,
+  updatedAtOf,
   type TestApp,
 } from "../testing.ts";
 
@@ -384,6 +385,37 @@ describe("휴가원 영구 삭제", () => {
     expect(queryAll(t.db, "SELECT * FROM leave_grants")).toEqual([]);
     expect(queryOne(t.db, "SELECT id FROM employees WHERE id = ?", [t.kim])).toBeUndefined();
     expect(queryOne(t.db, "SELECT deleted FROM employees WHERE id = ?", [t.hong])).toEqual({ deleted: 1 });
+  });
+
+  it("영구 삭제된 직원의 휴가원도 제출일은 고칠 수 있음 (고친 제출일 기준 휴가현황, 변경 이력)", async () => {
+    const t = await setup();
+    insertGrant(t.db, { employeeId: t.hong, leaveTypeId: t.annual, grantDate: "2025-01-01", minutes: 480 * 15 });
+    insertGrant(t.db, { employeeId: t.hong, leaveTypeId: t.annual, grantDate: "2026-01-01", minutes: 480 * 15 });
+    // 오늘(10-19) 지난해 종이 휴가원(2025-12-15)을 입력 → 제출일이 오늘이라 2026 휴가현황 밖
+    const request = await createLeave(t, t.hong, t.annual, "2025-12-15");
+    await deactivate(t, "employees", t.hong);
+    await inject(t, "POST", `/api/employees/${t.hong}/delete`, { confirmName: "홍길동" });
+
+    const res = await inject(t, "PUT", `/api/leave-requests/${request.id}/applied-on`, {
+      appliedOn: "2025-12-10",
+      baseUpdatedAt: updatedAtOf(t.db, "leave_requests", request.id),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json<LeaveSaveResult>()).toMatchObject({ request: { appliedOn: "2025-12-10" }, warnings: [] });
+    const data = (await inject(t, "GET", `/api/leave-requests/${request.id}/print-data`)).json<LeavePrintData>();
+    expect(data.year).toBe(2025);
+    expect(data.balanceTable[0]).toMatchObject({
+      name: "연차",
+      grantedMinutes: 480 * 15,
+      currentMinutes: 480,
+      usedMinutes: 480,
+      remainingMinutes: 480 * 14,
+    });
+    const updates = queryAll<{ summary: string }>(
+      t.db,
+      "SELECT summary FROM audit_logs WHERE entity = 'leave_request' AND action = 'update'",
+    );
+    expect(updates.map((u) => u.summary)).toEqual([expect.stringContaining("홍길동 휴가원 제출일 수정")]);
   });
 
   it("삭제된 휴가 종류는 그 종류 항목이 든 마지막 휴가원을 지우면 행도 정리", async () => {

@@ -109,7 +109,7 @@ export const leaveTypeInput = z
     validMonths: optionalInt,
     /** 남은 양이 없으면 숨김: 잔여가 0 이하인 직원의 휴가원 작성 목록·휴가원 양식에서 숨김 (차감하는 종류만, 생략하면 소진만 숨김) */
     hideWhenEmpty: z.boolean().optional(),
-    /** 특정 날짜 후 숨김: 휴가 날짜가 이 날보다 뒤면 숨김. null(또는 생략) = 숨기지 않음 */
+    /** 특정 날짜 후 숨김: 휴가원 제출일이 이 날보다 뒤면 숨김. null(또는 생략) = 숨기지 않음 */
     hideAfterDate: dateString.nullish(),
     /** 첫 부여 후 기간 숨김: 처음 부여받은 날부터 이 개월 수(1~120)가 지나면 숨김. null(또는 생략) = 숨기지 않음 */
     hideAfterMonths: optionalInt,
@@ -377,6 +377,8 @@ export const leaveRequestInput = z.object({
   handoverNote: trimmed(2000, "업무인계 및 기타사항"),
   /** 미차감: 이 휴가원의 사용은 잔여에서 빼지 않음 */
   noDeduct: z.boolean().default(false),
+  /** 제출일. 생략하면 새 휴가원은 저장한 날, 수정은 그대로 */
+  appliedOn: dateString.optional(),
 });
 
 /**
@@ -389,6 +391,11 @@ export const editBaseInput = z.object({
     .min(1, "수정을 시작한 시점 정보가 없습니다. 창을 닫고 다시 열어 주세요."),
 });
 
+/** 휴가원 제출일만 수정 (항목·근무 일정은 그대로) */
+export const leaveAppliedOnInput = z.object({
+  appliedOn: dateString,
+});
+
 export const leavePreviewInput = z.object({
   employeeId: idSchema,
   items: z.array(leaveRequestItemInput).max(20, "휴가 항목은 20개까지 추가할 수 있습니다."),
@@ -396,8 +403,10 @@ export const leavePreviewInput = z.object({
   excludeRequestId: idSchema.nullable().optional(),
   /** 미차감 휴가원 (신청 후 잔여 = 신청 전 잔여, 잔여 부족 경고 없음) */
   noDeduct: z.boolean().optional(),
-  /** items 각각의 화면 항목 번호(1부터). 덜 채운 항목을 빼고 보낼 때 경고 문구의 번호를 화면과 맞춤. 없으면 받은 순서 */
+  /** items 각각의 화면 항목 번호(1부터). 덜 채운 항목을 빼고 보낼 때 겹침 오류 문구의 번호를 화면과 맞춤. 없으면 받은 순서 */
   itemNos: z.array(z.number().int().positive()).optional(),
+  /** 잔여 기준 제출일. 생략하면 새 휴가원은 오늘, 수정 중이면 그 휴가원의 제출일 */
+  appliedOn: dateString.optional(),
 });
 
 /** 시간외근무 적립 휴가 종류 (신청서에서 대상자마다 고름) */

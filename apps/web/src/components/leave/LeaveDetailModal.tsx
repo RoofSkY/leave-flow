@@ -1,8 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { dayMinutesOf, formatLeaveMinutes, needsReprint, type LeaveRequest, type LeaveSaveResult } from "@leave-flow/shared";
+import {
+  dayMinutesOf,
+  formatLeaveMinutes,
+  isDateString,
+  needsReprint,
+  type LeaveRequest,
+  type LeaveSaveResult,
+} from "@leave-flow/shared";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { DocHistory } from "../admin-reports/DocHistory.tsx";
+import { DateInput } from "../form/index.tsx";
 import { Badge, Button, ColorDot, ErrorText, Modal, Spinner, useConfirm, useToast } from "../ui/index.tsx";
 import { api, errorMessage } from "../../lib/api.ts";
 import { formatDateKo, formatRangeKo, formatTimestamp } from "../../lib/format.ts";
@@ -26,6 +34,8 @@ export function LeaveDetailModal({
 }) {
   const { data: r, isPending, error } = useLeaveRequest(requestId);
   const [busy, setBusy] = useState(false);
+  /** 제출일 수정 중이면 입력한 날짜 */
+  const [appliedOn, setAppliedOn] = useState<string | null>(null);
   const qc = useQueryClient();
   const confirm = useConfirm();
   const toast = useToast();
@@ -38,6 +48,26 @@ export function LeaveDetailModal({
       qc.setQueryData(qk.leaveRequest(requestId), res.request);
       void invalidateLeaveData(qc);
       toast(done);
+      if (res.warnings.length) toast(res.warnings.map((w) => w.message).join("\n"), "warning");
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // 제출일만 수정 (항목·근무 일정은 그대로). 잔여 기준일·낸 순서가 바뀜
+  const saveAppliedOn = async (req: LeaveRequest, date: string) => {
+    setBusy(true);
+    try {
+      const res = await api.put<LeaveSaveResult>(`/api/leave-requests/${requestId}/applied-on`, {
+        appliedOn: date,
+        baseUpdatedAt: req.updatedAt,
+      });
+      qc.setQueryData(qk.leaveRequest(requestId), res.request);
+      void invalidateLeaveData(qc);
+      setAppliedOn(null);
+      toast("제출일을 수정했습니다.");
       if (res.warnings.length) toast(res.warnings.map((w) => w.message).join("\n"), "warning");
     } catch (err) {
       toast(errorMessage(err), "error");
@@ -97,7 +127,7 @@ ${periodsText(req)}
     </Button>
   );
 
-  // 영구 삭제된 직원의 휴가원은 보기·출력·영구 삭제만, 삭제된 종류가 든 휴가원은 수정만 막음 (서버와 같은 규칙)
+  // 영구 삭제된 직원의 휴가원은 보기·출력·제출일 수정·영구 삭제만, 삭제된 종류가 든 휴가원은 수정만 막음 (서버와 같은 규칙)
   const footer = r ? (
     r.employeeDeleted ? (
       <>
@@ -173,8 +203,38 @@ ${periodsText(req)}
             <dd>{r.emergencyContact || <span className="faint">-</span>}</dd>
             <dt>업무인계</dt>
             <dd className="lf-pre">{r.handoverNote || <span className="faint">-</span>}</dd>
-            <dt>신청일</dt>
-            <dd>{formatDateKo(r.appliedOn, true)}</dd>
+            <dt>제출일</dt>
+            <dd>
+              {appliedOn === null ? (
+                <span className="row">
+                  {formatDateKo(r.appliedOn, true)}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setAppliedOn(r.appliedOn)}
+                    disabled={busy}
+                    title="휴가현황(잔여)은 제출일 기준으로 계산합니다. 항목·근무 일정은 바뀌지 않습니다."
+                  >
+                    수정
+                  </Button>
+                </span>
+              ) : (
+                <span className="row">
+                  <DateInput value={appliedOn} onChange={setAppliedOn} ariaLabel="제출일" />
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => saveAppliedOn(r, appliedOn)}
+                    disabled={busy || !isDateString(appliedOn)}
+                  >
+                    저장
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setAppliedOn(null)} disabled={busy}>
+                    취소
+                  </Button>
+                </span>
+              )}
+            </dd>
             <dt>최근 출력</dt>
             <dd>
               {r.lastPrintedAt ? formatTimestamp(r.lastPrintedAt) : <span className="faint">출력 기록 없음</span>}

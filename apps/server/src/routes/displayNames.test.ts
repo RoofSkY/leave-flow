@@ -125,7 +125,7 @@ describe("휴가 종류 표시 이름", () => {
       payload: { employeeId: t.lecturer, items: leaveBody(t.lecturer, t.lecturerType, "2026-10-27").items },
     });
     expect(preview.json<LeavePreview>().warnings.map((w) => w.message)).toContain(
-      "연차 잔여가 부족합니다. (2026.03.01.~2027.02.28. 신청 후 잔여 -1일)",
+      "연차 잔여가 부족합니다. (제출일 2026.10.19. 기준 신청 후 잔여 -1일)",
     );
   });
 

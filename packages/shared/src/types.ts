@@ -60,10 +60,10 @@ export interface LeaveType {
   validMonths: number | null;
   /** 남은 양이 없으면 숨김: 잔여가 0 이하인 직원의 휴가원 작성 목록·휴가원 양식에서 숨김 (차감하는 종류만) */
   hideWhenEmpty: boolean;
-  /** 특정 날짜 후 숨김: 휴가 날짜가 이 날보다 뒤면 휴가원 작성 목록·휴가원 양식에서 숨김. null = 숨기지 않음 */
+  /** 특정 날짜 후 숨김: 휴가원 제출일이 이 날보다 뒤면 휴가원 작성 목록·휴가원 양식에서 숨김. null = 숨기지 않음 */
   hideAfterDate: string | null;
   /**
-   * 첫 부여 후 기간 숨김: 그 직원이 이 종류를 처음 부여받은 날부터 이 개월 수가 지난 뒤의 휴가에는 숨김
+   * 첫 부여 후 기간 숨김: 그 직원이 이 종류를 처음 부여받은 날부터 이 개월 수가 지난 뒤에 낸 휴가원에서는 숨김
    * (부여받은 적이 없으면 이 조건으로는 숨기지 않음). null = 숨기지 않음
    */
   hideAfterMonths: number | null;
@@ -250,8 +250,9 @@ export interface LeaveRequest {
   department: string;
   /** 직원 색상 (현재 값) */
   color: string;
-  /** 직원이 영구 삭제됨 → 보기·출력만 (수정·취소·복구 불가) */
+  /** 직원이 영구 삭제됨 → 보기·출력과 제출일 수정만 (수정·취소·복구 불가) */
   employeeDeleted: boolean;
+  /** 제출일 (기본 = 작성한 날, 작성·수정 창이나 따로 고칠 수 있음). 휴가원 미리보기·출력·경고의 잔여 기준일, 낸 순서 = (제출일, 번호) */
   appliedOn: string;
   /** 신청(수정) 시점 근무 일정 */
   workDays: number[];
@@ -274,9 +275,9 @@ export interface LeaveRequest {
 
 type WarningCode =
   | "over_balance"
-  | "overlap_existing"
-  | "overlap_items"
-  | "zero_minutes";
+  | "zero_minutes"
+  /** 이번 휴가(의 일부)가 제출일 기준 휴가현황(연도·기간·쓸 수 있는 부여)에 들지 않음 */
+  | "outside_balance_table";
 
 export interface Warning {
   code: WarningCode;
@@ -296,9 +297,11 @@ export interface LeavePreview {
   items: LeavePreviewItem[];
   /** 종류별 이번 사용량 */
   totalsByType: { leaveTypeId: number; minutes: number }[];
-  /** 잔여 기준 연도 (가장 이른 항목의 시작 연도, 항목이 없으면 올해) */
+  /** 잔여 기준일 = 제출일 (보낸 제출일. 없으면 새 휴가원은 오늘, 수정 중이면 그 휴가원의 제출일) */
+  appliedOn: string;
+  /** 잔여 기준 연도 (제출일의 연도) */
   year: number;
-  /** 이번 신청을 반영하기 전 잔여 (휴가 시작일 기준, 수정 중이면 그 휴가원 제외) */
+  /** 이번 신청을 반영하기 전 잔여 (제출일 기준, 그보다 먼저 낸 휴가원만. 수정 중이면 그 휴가원 제외) */
   balancesBefore: BalanceRow[];
   /** 이번 신청을 반영한 뒤 잔여 */
   balancesAfter: BalanceRow[];
@@ -358,9 +361,9 @@ export interface Absences {
 /** 휴가원 출력 데이터 */
 export interface LeavePrintData {
   request: LeaveRequest;
-  /** 양식 제출일자 (= 출력하는 날짜) */
+  /** 양식 제출일자 (= 휴가원의 제출일 appliedOn) */
   submitDate: string;
-  /** 휴가현황 기준 연도 (가장 이른 항목의 시작 연도) */
+  /** 휴가현황 기준 연도 (제출일의 연도) */
   year: number;
   /** 결재칸 (출력할 때의 직원 설정) */
   approvalRoles: ApprovalRole[];

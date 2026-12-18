@@ -44,6 +44,13 @@ async function setup() {
       url: `/api/leave-requests/${id}`,
       payload: { baseUpdatedAt: updatedAtOf(t.db, "leave_requests", id), ...payload },
     });
+  /** 제출일만 수정 (지금 저장된 수정 일시를 baseUpdatedAt 으로) */
+  const setAppliedOn = (id: number, appliedOn: string) =>
+    t.app.inject({
+      method: "PUT",
+      url: `/api/leave-requests/${id}/applied-on`,
+      payload: { appliedOn, baseUpdatedAt: updatedAtOf(t.db, "leave_requests", id) },
+    });
   const createOk = async (items: { leaveTypeId: number; startAt: string; endAt: string }[]) => {
     const res = await create(items);
     expect(res.statusCode).toBe(201);
@@ -55,7 +62,7 @@ async function setup() {
       "SELECT * FROM audit_logs WHERE entity = 'leave_request' AND action = ?",
       [action],
     );
-  return { ...t, emp, annual, sick, body, create, put, createOk, audits };
+  return { ...t, emp, annual, sick, body, create, put, setAppliedOn, createOk, audits };
 }
 
 describe("휴가원 작성", () => {
@@ -67,7 +74,7 @@ describe("휴가원 작성", () => {
     ]);
     // 병가는 부여가 없음 → 잔여 초과 경고 (저장은 됨)
     expect(warnings).toEqual([
-      { code: "over_balance", message: "병가 잔여가 부족합니다. (2026년 신청 후 잔여 -1일 5시간)" },
+      { code: "over_balance", message: "병가 잔여가 부족합니다. (제출일 2026.10.19. 기준 신청 후 잔여 -1일 5시간)" },
     ]);
     expect(request).toMatchObject({
       employeeId: s.emp,
@@ -246,41 +253,83 @@ describe("휴가원 작성", () => {
     ]);
   });
 
-  it("경고: 잔여 초과, 기존 휴가와 겹침, 항목끼리 겹침 (저장은 됨)", async () => {
+  it("경고: 잔여 초과 (저장은 됨)", async () => {
     const s = await setup();
     const special = insertLeaveType(s.db, { name: "특별휴가", sortOrder: 3 });
     insertGrant(s.db, { employeeId: s.emp, leaveTypeId: special, grantDate: "2026-01-01", minutes: 480 });
-    await s.createOk([{ leaveTypeId: s.sick, startAt: "2026-10-01T10:00", endAt: "2026-10-01T19:00" }]);
 
     const { request, warnings } = await s.createOk([
       { leaveTypeId: special, startAt: "2026-10-01T15:00", endAt: "2026-10-02T19:00" },
-      { leaveTypeId: s.annual, startAt: "2026-10-02T10:00", endAt: "2026-10-02T12:00" },
     ]);
     expect(request.id).toBeGreaterThan(0);
-    const codes = warnings.map((w) => w.code);
-    expect(codes).toEqual(["over_balance", "overlap_existing", "overlap_items"]);
+    expect(warnings.map((w) => w.code)).toEqual(["over_balance"]);
     expect(warnings[0]!.message).toContain("특별휴가");
     expect(warnings[0]!.message).toContain("-4시간");
-    expect(warnings[1]!.message).toContain("병가");
-    expect(warnings[2]!.message).toContain("1번째와 2번째");
   });
 
-  it("잔여 초과 경고: 누적 종류는 이미 신청한 뒤 연도 잔여도 확인, 연도별 종류는 그 해만", async () => {
+  it("기간이 겹치면 저장 안 됨: 기존 휴가(다른 종류·미차감 포함), 같은 휴가원 항목끼리. 수정은 자기 휴가원과 비교 안 함", async () => {
+    const s = await setup();
+    const { request: sick } = await s.createOk([
+      { leaveTypeId: s.sick, startAt: "2026-10-01T10:00", endAt: "2026-10-01T19:00" },
+    ]);
+
+    // 기존 휴가와 겹침 (다른 종류여도)
+    const clash = await s.create([{ leaveTypeId: s.annual, startAt: "2026-10-01T15:00", endAt: "2026-10-02T19:00" }]);
+    expect(clash.statusCode).toBe(400);
+    expect(clash.json().error).toBe("같은 기간에 이미 신청한 휴가가 있습니다. (병가 2026.10.01. 10:00 ~ 19:00)");
+
+    // 항목끼리 겹침: 뒤 항목에 앞 항목 번호로 알림
+    const items = await s.create([
+      { leaveTypeId: s.annual, startAt: "2026-10-05T10:00", endAt: "2026-10-05T19:00" },
+      { leaveTypeId: s.annual, startAt: "2026-10-06T10:00", endAt: "2026-10-06T15:00" },
+      { leaveTypeId: s.annual, startAt: "2026-10-05T10:00", endAt: "2026-10-05T15:00" },
+    ]);
+    expect(items.statusCode).toBe(400);
+    expect(items.json().error).toBe("3번째 항목: 1번째 항목과 기간이 겹칩니다.");
+    expect(queryAll(s.db, "SELECT id FROM leave_requests")).toHaveLength(1);
+
+    // 맞닿기만 하면(끝 = 시작) 겹침 아님
+    await s.createOk([{ leaveTypeId: s.annual, startAt: "2026-10-02T10:00", endAt: "2026-10-02T15:00" }]);
+    await s.createOk([{ leaveTypeId: s.annual, startAt: "2026-10-02T15:00", endAt: "2026-10-02T19:00" }]);
+
+    // 미차감 휴가원과도 겹치면 안 됨
+    const free = await s.create(
+      [{ leaveTypeId: s.annual, startAt: "2026-10-07T10:00", endAt: "2026-10-07T19:00" }],
+      { noDeduct: true },
+    );
+    expect(free.statusCode).toBe(201);
+    expect((await s.create([{ leaveTypeId: s.annual, startAt: "2026-10-07T10:00", endAt: "2026-10-07T12:00" }])).statusCode).toBe(400);
+
+    // 수정: 자기 휴가원과는 비교하지 않음, 다른 휴가원과 겹치면 안 됨
+    const self = await s.put(sick.id, s.body([{ leaveTypeId: s.sick, startAt: "2026-10-01T10:00", endAt: "2026-10-01T15:00" }]));
+    expect(self.statusCode).toBe(200);
+    const moved = await s.put(sick.id, s.body([{ leaveTypeId: s.sick, startAt: "2026-10-02T10:00", endAt: "2026-10-02T12:00" }]));
+    expect(moved.statusCode).toBe(400);
+    expect(moved.json().error).toBe("같은 기간에 이미 신청한 휴가가 있습니다. (연차 2026.10.02. 10:00 ~ 15:00)");
+
+    // 취소된 휴가원과는 겹쳐도 됨
+    await s.app.inject({ method: "POST", url: `/api/leave-requests/${sick.id}/cancel` });
+    await s.createOk([{ leaveTypeId: s.annual, startAt: "2026-10-01T10:00", endAt: "2026-10-01T19:00" }]);
+  });
+
+  it("잔여 초과 경고(제출일 기준): 누적 종류는 먼저 낸 다음 해 휴가도 누적에 넣음, 제출일 뒤 부여는 넣지 않음", async () => {
     const s = await setup();
     const substitute = insertLeaveType(s.db, { name: "대체휴가", balanceMode: "cumulative", sortOrder: 3 });
     insertGrant(s.db, { employeeId: s.emp, leaveTypeId: substitute, grantDate: "2026-01-01", minutes: 480 });
-    // 다음 해 대체휴가 8h: 누적 잔여 8h 안이라 경고 없음
+    // 다음 해 대체휴가 8h를 미리 냄: 누적 잔여 8h 안이라 경고 없음 (해를 넘겨도 휴가현황에 듦)
     const next = await s.createOk([{ leaveTypeId: substitute, startAt: "2027-01-05T10:00", endAt: "2027-01-05T19:00" }]);
     expect(next.warnings).toEqual([]);
 
-    // 올해 대체휴가 8h: 2026년 잔여는 0이지만 2027년 누적 잔여가 -8h
+    // 그 뒤에 낸 올해 대체휴가 8h: 먼저 낸 다음 해 휴가까지 누적에 들어 -8h
     const item = { leaveTypeId: substitute, startAt: "2026-10-20T10:00", endAt: "2026-10-20T19:00" };
     const preview = await s.app.inject({
       method: "POST",
       url: "/api/leave-requests/preview",
       payload: { employeeId: s.emp, items: [item] },
     });
-    const expected = [{ code: "over_balance", message: "대체휴가 잔여가 부족합니다. (2027년 신청 후 잔여 -1일)" }];
+    const expected = [
+      { code: "over_balance", message: "대체휴가 잔여가 부족합니다. (제출일 2026.10.19. 기준 신청 후 잔여 -1일)" },
+    ];
     expect(preview.json<LeavePreview>().warnings).toEqual(expected);
     const { request, warnings } = await s.createOk([item]);
     expect(warnings).toEqual(expected);
@@ -289,23 +338,45 @@ describe("휴가원 작성", () => {
     >();
     expect(balances.find((b) => b.leaveTypeId === substitute)?.remainingMinutes).toBe(-480);
 
-    // 수정 시 자기 자신은 빼고 계산, 그 뒤 연도 부여가 있으면 그 해도 확인 (잔여 충분하면 경고 없음)
+    // 제출일 뒤에 받는 부여는 넣지 않음 (수정해도 그대로 부족), 제출일을 그 뒤로 고치면 들어감
     insertGrant(s.db, { employeeId: s.emp, leaveTypeId: substitute, grantDate: "2027-01-02", minutes: 480 });
     const put = await s.put(request.id, s.body([item]));
-    expect(put.json<LeaveSaveResult>().warnings).toEqual([]);
-
-    // 연도별 종류(연차): 다음 해 잔여가 이미 음수여도 올해 신청에는 경고 없음
-    const annualNext = await s.createOk([
-      { leaveTypeId: s.annual, startAt: "2027-01-06T10:00", endAt: "2027-01-06T19:00" },
-    ]);
-    expect(annualNext.warnings.map((w) => w.code)).toEqual(["over_balance"]);
-    const annualNow = await s.createOk([
-      { leaveTypeId: s.annual, startAt: "2026-10-21T10:00", endAt: "2026-10-21T19:00" },
-    ]);
-    expect(annualNow.warnings).toEqual([]);
+    expect(put.json<LeaveSaveResult>().warnings).toEqual(expected);
+    const moved = await s.setAppliedOn(request.id, "2027-01-02");
+    expect(moved.json<LeaveSaveResult>().warnings).toEqual([]);
   });
 
-  it("잔여 초과 경고: 소진 종류도 누적처럼 뒤 연도 잔여까지 확인", async () => {
+  it("누적 종류: 다음 해 기존 잔여를 나중에 넣어도 먼저 낸 양식의 다음 해 사용은 누적에 그대로", async () => {
+    const s = await setup();
+    const substitute = insertLeaveType(s.db, { name: "대체휴가", balanceMode: "cumulative", sortOrder: 3 });
+    insertGrant(s.db, { employeeId: s.emp, leaveTypeId: substitute, grantDate: "2026-11-02", minutes: 1440 });
+    s.setToday("2026-12-17");
+    const { request } = await s.createOk([{ leaveTypeId: substitute, startAt: "2027-01-05T10:00", endAt: "2027-01-05T19:00" }]);
+    const row = async () =>
+      (await s.app.inject({ url: `/api/leave-requests/${request.id}/print-data` }))
+        .json<LeavePrintData>()
+        .balanceTable.find((b) => b.leaveTypeId === substitute);
+    const expected = { grantedMinutes: 1440, currentMinutes: 480, usedMinutes: 480, remainingMinutes: 960 };
+    expect(await row()).toMatchObject(expected);
+    // 2027 기존 잔여: 기준일자 01-31, 총 3일, 잔여 2일 (01-05 사용이 기존 사용에 듦)
+    s.setToday("2027-02-01");
+    const opening = await s.app.inject({
+      method: "PUT",
+      url: "/api/opening-balances",
+      payload: {
+        employeeId: s.emp,
+        leaveTypeId: substitute,
+        year: 2027,
+        baseDate: "2027-01-31",
+        totalGrantedMinutes: 1440,
+        remainingMinutes: 960,
+      },
+    });
+    expect(opening.statusCode).toBe(200);
+    expect(await row()).toMatchObject(expected);
+  });
+
+  it("잔여 초과 경고: 소진 종류도 누적처럼 먼저 낸 다음 해 휴가까지 셈", async () => {
     const s = await setup();
     const special = insertLeaveType(s.db, { name: "경조휴가", balanceMode: "used_up", sortOrder: 3 });
     insertGrant(s.db, { employeeId: s.emp, leaveTypeId: special, grantDate: "2026-01-01", minutes: 480 });
@@ -313,8 +384,60 @@ describe("휴가원 작성", () => {
     expect(next.warnings).toEqual([]);
     const now = await s.createOk([{ leaveTypeId: special, startAt: "2026-10-20T10:00", endAt: "2026-10-20T19:00" }]);
     expect(now.warnings).toEqual([
-      { code: "over_balance", message: "경조휴가 잔여가 부족합니다. (2027년 신청 후 잔여 -1일)" },
+      { code: "over_balance", message: "경조휴가 잔여가 부족합니다. (제출일 2026.10.19. 기준 신청 후 잔여 -1일)" },
     ]);
+  });
+
+  it("휴가현황 밖 경고: 연도별 종류를 제출일과 다른 해에 쓰면 (금회사용 빈칸) 저장은 됨", async () => {
+    const s = await setup();
+    const res = await s.createOk([{ leaveTypeId: s.annual, startAt: "2027-01-06T10:00", endAt: "2027-01-06T19:00" }]);
+    expect(res.warnings).toEqual([
+      {
+        code: "outside_balance_table",
+        message: "이번 연차 사용이 제출일 2026.10.19. 기준 휴가현황에 들지 않습니다. 제출일과 휴가 날짜를 확인하세요.",
+      },
+    ]);
+    const print = (await s.app.inject({ url: `/api/leave-requests/${res.request.id}/print-data` })).json<LeavePrintData>();
+    expect(print.year).toBe(2026);
+    expect(print.balanceTable.find((r) => r.leaveTypeId === s.annual)).toMatchObject({ currentMinutes: null, usedMinutes: 0 });
+
+    // 해를 걸친 휴가는 제출일 연도에 든 몫만 금회, 나머지는 경고 (12/31 + 1/4)
+    insertHoliday(s.db, { date: "2027-01-01", name: "1월1일" });
+    const cross = await s.createOk([{ leaveTypeId: s.annual, startAt: "2026-12-31T10:00", endAt: "2027-01-04T19:00" }]);
+    expect(cross.warnings.map((w) => w.message)).toEqual([
+      "이번 연차 사용 중 1일은 제출일 2026.10.19. 기준 휴가현황에 들지 않습니다. 제출일과 휴가 날짜를 확인하세요.",
+    ]);
+    const crossPrint = (await s.app.inject({ url: `/api/leave-requests/${cross.request.id}/print-data` })).json<LeavePrintData>();
+    expect(crossPrint.balanceTable.find((r) => r.leaveTypeId === s.annual)).toMatchObject({ currentMinutes: 480 });
+
+    // 올해 휴가는 경고 없음
+    const now = await s.createOk([{ leaveTypeId: s.annual, startAt: "2026-10-21T10:00", endAt: "2026-10-21T19:00" }]);
+    expect(now.warnings).toEqual([]);
+  });
+
+  it("작성 창에서 고른 제출일로 저장, 경고·양식도 그 제출일 기준 (형식이 틀리면 400)", async () => {
+    const s = await setup();
+    insertGrant(s.db, { employeeId: s.emp, leaveTypeId: s.annual, grantDate: "2025-01-01", minutes: 480 });
+    const items = [{ leaveTypeId: s.annual, startAt: "2025-12-29T10:00", endAt: "2025-12-30T19:00" }];
+    const res = await s.create(items, { appliedOn: "2025-12-20" });
+    expect(res.statusCode).toBe(201);
+    const { request, warnings } = res.json<LeaveSaveResult>();
+    expect(request.appliedOn).toBe("2025-12-20");
+    // 오늘(2026-10-19)이 아니라 고른 제출일의 해(2025) 휴가현황 → 휴가현황 밖이 아니라 잔여 부족
+    expect(warnings).toEqual([
+      { code: "over_balance", message: "연차 잔여가 부족합니다. (제출일 2025.12.20. 기준 신청 후 잔여 -1일)" },
+    ]);
+    const print = (await s.app.inject({ url: `/api/leave-requests/${request.id}/print-data` })).json<LeavePrintData>();
+    expect(print).toMatchObject({ submitDate: "2025-12-20", year: 2025 });
+    expect(print.balanceTable.find((r) => r.leaveTypeId === s.annual)).toMatchObject({
+      grantedMinutes: 480,
+      currentMinutes: 960,
+      usedMinutes: 960,
+      remainingMinutes: -480,
+    });
+    expect(s.audits("create")[0]!.summary).toContain("홍길동 휴가원 작성");
+
+    expect((await s.create(items, { appliedOn: "2025-12-2" })).statusCode).toBe(400);
   });
 
   it("목록: 상태·직원·기간 필터, 첫 항목 시작 내림차순", async () => {
@@ -396,7 +519,7 @@ describe("휴가원 작성", () => {
 });
 
 describe("휴가원 수정", () => {
-  it("근무 일정만 수정 시점 값으로 다시 저장 (성명·소속·신청일자 유지)", async () => {
+  it("직원 근무 일정이 바뀌어도 수정은 휴가원에 저장된 일정으로 (성명·소속·제출일·근무 일정 유지), 새 휴가원은 바뀐 일정으로", async () => {
     const s = await setup();
     const { request } = await s.createOk([
       { leaveTypeId: s.annual, startAt: "2026-10-26T10:00", endAt: "2026-10-26T19:00" },
@@ -406,12 +529,20 @@ describe("휴가원 수정", () => {
       "UPDATE employees SET name = '홍길순', department = '지원사업부', work_start = '09:00', work_end = '18:00', work_days = '[1,2,3]'",
     );
     s.setToday("2026-10-21");
+    // 저장된 일정(월~금 10:00~19:00)으로 검사: 바뀐 일정의 09:00은 근무시간 밖
+    const outside = await s.put(
+      request.id,
+      s.body([{ leaveTypeId: s.annual, startAt: "2026-10-26T09:00", endAt: "2026-10-26T18:00" }]),
+    );
+    expect(outside.statusCode).toBe(400);
+    expect(outside.json().error).toContain("근무시간 밖");
     const res = await s.put(
       request.id,
       s.body(
         [
-          { leaveTypeId: s.sick, startAt: "2026-10-27T09:00", endAt: "2026-10-27T13:00" },
-          { leaveTypeId: s.annual, startAt: "2026-10-26T09:00", endAt: "2026-10-26T18:00" },
+          // 목요일: 바뀐 일정(월·화·수)에서는 근무 요일이 아니지만 저장된 일정으로는 근무일
+          { leaveTypeId: s.sick, startAt: "2026-10-29T10:00", endAt: "2026-10-29T15:00" },
+          { leaveTypeId: s.annual, startAt: "2026-10-26T10:00", endAt: "2026-10-26T19:00" },
         ],
         { reason: "병원" },
       ),
@@ -422,19 +553,54 @@ describe("휴가원 수정", () => {
       employeeName: "홍길동",
       department: "아동사업부",
       appliedOn: "2026-10-19",
-      workDays: [1, 2, 3],
-      workStart: "09:00",
-      workEnd: "18:00",
+      workDays: [1, 2, 3, 4, 5],
+      workStart: "10:00",
+      workEnd: "19:00",
       reason: "병원",
     });
     expect(updated.items.map((i) => [i.leaveTypeName, i.minutes])).toEqual([
-      ["병가", 180],
+      ["병가", 240],
       ["연차", 480],
     ]);
     expect(queryAll(s.db, "SELECT * FROM leave_request_items")).toHaveLength(2);
     const log = s.audits("update");
     expect(log).toHaveLength(1);
     expect(log[0]!.employee_id).toBe(s.emp);
+
+    // 수정 중 미리보기도 저장된 일정으로
+    const preview = await s.app.inject({
+      method: "POST",
+      url: "/api/leave-requests/preview",
+      payload: {
+        employeeId: s.emp,
+        excludeRequestId: request.id,
+        items: [{ leaveTypeId: s.sick, startAt: "2026-10-29T10:00", endAt: "2026-10-29T15:00" }],
+      },
+    });
+    expect(preview.json<LeavePreview>().items[0]).toMatchObject({ minutes: 240, error: null });
+
+    // 새 휴가원은 바뀐 일정으로
+    const fresh = await s.createOk([{ leaveTypeId: s.annual, startAt: "2026-11-02T09:00", endAt: "2026-11-02T18:00" }]);
+    expect(fresh.request).toMatchObject({ workDays: [1, 2, 3], workStart: "09:00", workEnd: "18:00", totalMinutes: 480 });
+  });
+
+  it("제출일도 함께 고칠 수 있음 (변경 이력에 남김, 경고도 바뀐 제출일 기준), 보내지 않으면 그대로", async () => {
+    const s = await setup();
+    const item = { leaveTypeId: s.annual, startAt: "2026-10-26T10:00", endAt: "2026-10-26T19:00" };
+    const { request } = await s.createOk([item]);
+
+    const moved = await s.put(request.id, s.body([item], { appliedOn: "2027-01-04" }));
+    expect(moved.statusCode).toBe(200);
+    const saved = moved.json<LeaveSaveResult>();
+    expect(saved.request.appliedOn).toBe("2027-01-04");
+    // 연도별 종류의 2026년 휴가는 2027년 제출일의 휴가현황에 들지 않음
+    expect(saved.warnings.map((w) => w.code)).toEqual(["outside_balance_table"]);
+    expect(s.audits("update")[0]!.summary).toContain("홍길동 휴가원 수정");
+    expect(s.audits("update")[0]!.summary).toContain(", 제출일 2026.10.19. → 2027.01.04.");
+
+    const kept = await s.put(request.id, s.body([item], { reason: "병원" }));
+    expect(kept.json<LeaveSaveResult>().request).toMatchObject({ appliedOn: "2027-01-04", reason: "병원" });
+    expect(s.audits("update")[1]!.summary).not.toContain("제출일");
   });
 
   it("이미 있던 비활성 종류는 허용, 새로 넣는 비활성 종류는 400", async () => {
@@ -549,7 +715,7 @@ describe("휴가원 취소·복구", () => {
     expect((await s.app.inject({ method: "POST", url: "/api/leave-requests/999/cancel" })).statusCode).toBe(404);
   });
 
-  it("복구: 저장된 근무 일정 + 현재 공휴일로 재계산, 경고 포함", async () => {
+  it("복구: 저장된 근무 일정 + 현재 공휴일로 재계산, 경고 포함. 그사이 같은 기간에 낸 휴가가 있으면 복구 안 됨", async () => {
     const s = await setup();
     const { request } = await s.createOk([
       { leaveTypeId: s.annual, startAt: "2026-10-26T10:00", endAt: "2026-10-27T19:00" },
@@ -560,14 +726,24 @@ describe("휴가원 취소·복구", () => {
     execute(s.db, "UPDATE employees SET work_start = '09:00', work_end = '18:00'");
     insertHoliday(s.db, { date: "2026-10-27", name: "임시공휴일" });
     insertHoliday(s.db, { date: "2026-10-28", name: "센터 휴무", kind: "center" });
-    await s.createOk([{ leaveTypeId: s.annual, startAt: "2026-10-26T09:00", endAt: "2026-10-26T12:00" }]);
+    const { request: other } = await s.createOk([
+      { leaveTypeId: s.annual, startAt: "2026-10-26T09:00", endAt: "2026-10-26T12:00" },
+    ]);
+
+    const blocked = await s.app.inject({ method: "POST", url: `/api/leave-requests/${request.id}/restore` });
+    expect(blocked.statusCode).toBe(409);
+    expect(blocked.json().error).toBe(
+      "같은 기간에 이미 신청한 휴가가 있습니다. (연차 2026.10.26. 09:00 ~ 12:00) 그 휴가를 취소하거나 고친 뒤 복구하세요.",
+    );
+    expect(s.audits("restore")).toHaveLength(0);
+    await s.app.inject({ method: "POST", url: `/api/leave-requests/${other.id}/cancel` });
 
     const res = await s.app.inject({ method: "POST", url: `/api/leave-requests/${request.id}/restore` });
     expect(res.statusCode).toBe(200);
     const { request: restored, warnings } = res.json<LeaveSaveResult>();
     expect(restored).toMatchObject({ status: "active", cancelledAt: null, workStart: "10:00", workEnd: "19:00" });
     expect(restored.items.map((i) => i.minutes)).toEqual([480, 0]);
-    expect(warnings.map((w) => w.code)).toEqual(["overlap_existing", "zero_minutes"]);
+    expect(warnings.map((w) => w.code)).toEqual(["zero_minutes"]);
     expect(s.audits("restore")).toHaveLength(1);
 
     const again = await s.app.inject({ method: "POST", url: `/api/leave-requests/${request.id}/restore` });
@@ -583,13 +759,13 @@ describe("휴가원 취소·복구: 경고", () => {
     execute(s.db, "UPDATE employees SET work_start = '13:00', work_end = '18:00' WHERE id = ?", [s.emp]);
     const res = await s.app.inject({ method: "POST", url: `/api/leave-requests/${request.id}/restore` });
     expect(res.json<LeaveSaveResult>().warnings.map((w) => w.message)).toEqual([
-      "병가 잔여가 부족합니다. (2026년 신청 후 잔여 -1일)",
+      "병가 잔여가 부족합니다. (제출일 2026.10.19. 기준 신청 후 잔여 -1일)",
     ]);
   });
 });
 
 describe("휴가원 미리보기", () => {
-  it("항목끼리 겹침 경고의 번호는 화면 번호(itemNos)를 따름 (덜 채운 항목을 빼고 보낼 때)", async () => {
+  it("항목끼리 겹침은 뒤 항목의 오류, 번호는 화면 번호(itemNos)를 따름 (덜 채운 항목을 빼고 보낼 때)", async () => {
     const s = await setup();
     const item = { leaveTypeId: s.annual, startAt: "2026-11-10T10:00", endAt: "2026-11-10T19:00" };
     const res = await s.app.inject({
@@ -597,12 +773,13 @@ describe("휴가원 미리보기", () => {
       url: "/api/leave-requests/preview",
       payload: { employeeId: s.emp, items: [item, item], itemNos: [2, 3] },
     });
-    expect(res.json<LeavePreview>().warnings.find((w) => w.code === "overlap_items")?.message).toBe(
-      "2번째와 3번째 휴가 항목의 기간이 겹칩니다.",
-    );
+    const preview = res.json<LeavePreview>();
+    expect(preview.items.map((i) => i.error)).toEqual([null, "2번째 항목과 기간이 겹칩니다."]);
+    // 오류 항목은 잔여 계산에서 빠짐 (겹친 시간을 두 번 빼지 않음)
+    expect(preview.balancesAfter[0]!.usedMinutes - preview.balancesBefore[0]!.usedMinutes).toBe(480);
   });
 
-  it("정한 날짜 소멸·부여 후 기간: 휴가 시작일 기준으로 잔여를 보고, 사라진 양은 쓸 수 없어 경고", async () => {
+  it("정한 날짜 소멸·부여 후 기간: 제출일이 든 기간·제출일에 쓸 수 있는 부여로 보고, 사라진 양은 쓸 수 없어 경고", async () => {
     const s = await setup();
     const fiscal = insertLeaveType(s.db, { name: "특별", sortOrder: 3 });
     const comp = insertLeaveType(s.db, { name: "보상", sortOrder: 4 });
@@ -630,11 +807,12 @@ describe("휴가원 미리보기", () => {
     expect(before(comp)).toMatchObject({ grantedMinutes: 0 });
     const messages = preview.warnings.filter((w) => w.code === "over_balance").map((w) => w.message);
     expect(messages).toEqual([
-      "특별 잔여가 부족합니다. (2026.10.01.~2027.09.30. 신청 후 잔여 -1일)",
-      "보상 잔여가 부족합니다. (2026.10.21. 기준 신청 후 잔여 -1일)",
+      "특별 잔여가 부족합니다. (제출일 2026.10.19. 기준 신청 후 잔여 -1일)",
+      "보상 잔여가 부족합니다. (제출일 2026.10.19. 기준 신청 후 잔여 -1일)",
     ]);
 
-    // 9월이면 둘 다 쓸 수 있음
+    // 9월에 내면(제출일 = 작성한 날) 둘 다 쓸 수 있음
+    s.setToday("2026-09-25");
     const sept = await s.app.inject({
       method: "POST",
       url: "/api/leave-requests/preview",
@@ -646,9 +824,10 @@ describe("휴가원 미리보기", () => {
         ],
       },
     });
-    expect(sept.json<LeavePreview>().warnings.filter((w) => w.code === "over_balance")).toEqual([]);
+    expect(sept.json<LeavePreview>()).toMatchObject({ appliedOn: "2026-09-25", warnings: [] });
 
     // 잔여 API (오늘 2026-10-19): 보상은 오늘 쓸 수 있는 양 0
+    s.setToday("2026-10-19");
     const bal = await s.app.inject({ method: "GET", url: `/api/balances?employeeId=${s.emp}&year=2026` });
     expect(bal.json().find((b: { leaveTypeId: number }) => b.leaveTypeId === comp)).toMatchObject({
       grantedMinutes: 0,
@@ -712,7 +891,7 @@ describe("휴가원 미리보기", () => {
     expect(balances[0]).toMatchObject({ usedMinutes: 7200, remainingMinutes: 0 });
   });
 
-  it("수정 중이면 그 휴가원을 빼고 계산, 항목이 없으면 올해 기준", async () => {
+  it("수정 중이면 그 휴가원을 빼고 계산, 항목이 없어도 제출일(새 휴가원은 오늘) 기준", async () => {
     const s = await setup();
     const { request } = await s.createOk([
       { leaveTypeId: s.annual, startAt: "2026-10-26T10:00", endAt: "2026-10-26T19:00" },
@@ -725,6 +904,7 @@ describe("휴가원 미리보기", () => {
       excludeRequestId: request.id,
       items: [{ leaveTypeId: s.annual, startAt: "2026-10-26T10:00", endAt: "2026-10-26T15:00" }],
     });
+    expect(editing.appliedOn).toBe("2026-10-19");
     expect(editing.balancesBefore[0]!.usedMinutes).toBe(0);
     expect(editing.balancesAfter[0]!.usedMinutes).toBe(240);
     expect(editing.warnings).toEqual([]);
@@ -734,7 +914,8 @@ describe("휴가원 미리보기", () => {
       items: [{ leaveTypeId: s.annual, startAt: "2026-10-26T10:00", endAt: "2026-10-26T15:00" }],
     });
     expect(fresh.balancesBefore[0]!.usedMinutes).toBe(480);
-    expect(fresh.warnings.map((w) => w.code)).toEqual(["overlap_existing"]);
+    expect(fresh.items[0]!.error).toBe("같은 기간에 이미 신청한 휴가가 있습니다. (연차 2026.10.26. 10:00 ~ 19:00)");
+    expect(fresh.warnings).toEqual([]);
 
     const empty = await preview({ employeeId: s.emp, items: [] });
     expect(empty.items).toEqual([]);
@@ -744,8 +925,9 @@ describe("휴가원 미리보기", () => {
       employeeId: s.emp,
       items: [{ leaveTypeId: s.annual, startAt: "2027-01-04T10:00", endAt: "2027-01-04T19:00" }],
     });
-    expect(nextYear.balancesAfter[0]).toMatchObject({ year: 2027, grantedMinutes: 0, remainingMinutes: -480 });
-    expect(nextYear.warnings.map((w) => w.code)).toEqual(["over_balance"]);
+    // 연도별 종류의 다음 해 휴가는 제출일(올해) 휴가현황에 들지 않음
+    expect(nextYear.balancesAfter[0]).toMatchObject({ year: 2026, grantedMinutes: 7200, remainingMinutes: 7200 - 480 });
+    expect(nextYear.warnings.map((w) => w.code)).toEqual(["outside_balance_table"]);
 
     const missing = await s.app.inject({
       method: "POST",
@@ -753,6 +935,29 @@ describe("휴가원 미리보기", () => {
       payload: { employeeId: 999, items: [] },
     });
     expect(missing.statusCode).toBe(404);
+  });
+
+  it("작성 창에서 고른 제출일 기준 (새 휴가원·수정 중 모두), 형식이 틀리면 400", async () => {
+    const s = await setup();
+    const { request } = await s.createOk([
+      { leaveTypeId: s.annual, startAt: "2026-10-26T10:00", endAt: "2026-10-26T19:00" },
+    ]);
+    const preview = (payload: object) => s.app.inject({ method: "POST", url: "/api/leave-requests/preview", payload });
+    const items = [{ leaveTypeId: s.annual, startAt: "2026-10-27T10:00", endAt: "2026-10-27T19:00" }];
+
+    // 10-01 제출이면 10-19에 낸 휴가원은 아직 내지 않은 것
+    const early = (await preview({ employeeId: s.emp, items, appliedOn: "2026-10-01" })).json<LeavePreview>();
+    expect(early.appliedOn).toBe("2026-10-01");
+    expect(early.balancesBefore[0]!.usedMinutes).toBe(0);
+
+    // 수정 중인 휴가원의 제출일을 다음 해로 바꾸는 중이면 그 해 휴가현황
+    const editing = (
+      await preview({ employeeId: s.emp, items, excludeRequestId: request.id, appliedOn: "2027-01-04" })
+    ).json<LeavePreview>();
+    expect(editing).toMatchObject({ appliedOn: "2027-01-04", year: 2027 });
+    expect(editing.warnings.map((w) => w.code)).toEqual(["outside_balance_table"]);
+
+    expect((await preview({ employeeId: s.emp, items, appliedOn: "2026/10/01" })).statusCode).toBe(400);
   });
 });
 
@@ -779,11 +984,12 @@ describe("휴가원 출력", () => {
     execute(s.db, "UPDATE leave_types SET active = 0 WHERE id = ?", [s.sick]);
     insertLeaveType(s.db, { name: "없어진 종류", active: false, sortOrder: 9 });
 
+    // 양식 제출일자 = 휴가원의 제출일 (출력하는 날이 아님)
     s.setToday("2026-10-21");
     const res = await s.app.inject({ url: `/api/leave-requests/${request.id}/print-data` });
     expect(res.statusCode).toBe(200);
     const data = res.json<LeavePrintData>();
-    expect(data.submitDate).toBe("2026-10-21");
+    expect(data.submitDate).toBe("2026-10-19");
     expect(data.year).toBe(2026);
     expect(data.approvalRoles).toEqual(["담당", "센터장"]);
     expect(data.request.id).toBe(request.id);
@@ -843,20 +1049,22 @@ describe("휴가원 출력", () => {
     expect(data.approvalRoles).toEqual(["담당", "팀장", "센터장", "대표"]);
   });
 
-  it("휴가 시작일보다 뒤에 받은 부여(예: 뒤에 제출한 시간외근무 적립)는 그 휴가원의 휴가현황에 넣지 않음", async () => {
+  it("제출일보다 뒤에 받은 부여(예: 뒤에 낸 시간외근무 적립)는 휴가 날짜와 관계없이 그 휴가원의 휴가현황에 넣지 않음", async () => {
     const s = await setup();
     const substitute = insertLeaveType(s.db, { name: "대체휴가", balanceMode: "cumulative", sortOrder: 4 });
     insertGrant(s.db, { employeeId: s.emp, leaveTypeId: substitute, grantDate: "2026-03-01", minutes: 600 });
     insertGrant(s.db, { employeeId: s.emp, leaveTypeId: substitute, grantDate: "2026-11-27", minutes: 180 });
-    const substituteRow = async (date: string) => {
+    const substituteRow = async (appliedOn: string, date: string) => {
+      s.setToday(appliedOn);
       const { request } = await s.createOk([
         { leaveTypeId: s.annual, startAt: `${date}T10:00`, endAt: `${date}T19:00` },
       ]);
       const data = (await s.app.inject({ url: `/api/leave-requests/${request.id}/print-data` })).json<LeavePrintData>();
       return data.balanceTable.find((r) => r.leaveTypeId === substitute);
     };
-    expect(await substituteRow("2026-11-25")).toMatchObject({ grantedMinutes: 600, remainingMinutes: 600 });
-    expect(await substituteRow("2026-11-27")).toMatchObject({ grantedMinutes: 780, remainingMinutes: 780 });
+    // 11/25에 낸 12/1 휴가: 11/27 적립은 휴가 날짜 전이어도 넣지 않음 / 11/27에 낸 11/26 휴가(사후): 넣음
+    expect(await substituteRow("2026-11-25", "2026-12-01")).toMatchObject({ grantedMinutes: 600, remainingMinutes: 600 });
+    expect(await substituteRow("2026-11-27", "2026-11-26")).toMatchObject({ grantedMinutes: 780, remainingMinutes: 780 });
   });
 
   it("소진 종류: 잔여가 없으면 숨김(종류마다 끌 수 있음), 이 휴가원에서 쓴 종류는 보임", async () => {
@@ -885,18 +1093,19 @@ describe("휴가원 출력", () => {
     expect(data.checkboxes.map((c) => c.leaveTypeId)).toEqual([s.annual, s.sick, hidden, kept, usedNow]);
   });
 
-  it("숨김 옵션: 연도별도 남은 양이 없으면 숨김, 특정 날짜 후 숨김은 휴가 시작일 기준, 이 휴가원에서 쓴 종류는 보임", async () => {
+  it("숨김 옵션: 연도별도 남은 양이 없으면 숨김, 특정 날짜 후 숨김은 제출일 기준, 이 휴가원에서 쓴 종류는 보임", async () => {
     const s = await setup();
     // 연도별 + 남은 양이 없으면 숨김: 부여받지 않았으므로 숨김
     const emptyYearly = insertLeaveType(s.db, { name: "포상휴가", hideWhenEmpty: true, sortOrder: 3 });
-    // 휴가 시작일(10-26) 전에 끝남 → 숨김, 그날까지 → 보임
+    // 제출일(10-26) 전에 끝남 → 숨김, 그날까지 → 보임 (휴가 날짜 10-28과 무관)
     const ended = insertLeaveType(s.db, { name: "1년차 연가", hideAfterDate: "2026-10-25", sortOrder: 4 });
     const lastDay = insertLeaveType(s.db, { name: "특별휴가", hideAfterDate: "2026-10-26", sortOrder: 5 });
     // 이 휴가원에서 쓴 종류는 날짜가 지나도 보임
     const usedEnded = insertLeaveType(s.db, { name: "보상휴가", hideAfterDate: "2026-10-01", sortOrder: 6 });
+    s.setToday("2026-10-26");
     const { request } = await s.createOk([
-      { leaveTypeId: s.annual, startAt: "2026-10-26T10:00", endAt: "2026-10-26T19:00" },
-      { leaveTypeId: usedEnded, startAt: "2026-10-27T10:00", endAt: "2026-10-27T19:00" },
+      { leaveTypeId: s.annual, startAt: "2026-10-28T10:00", endAt: "2026-10-28T19:00" },
+      { leaveTypeId: usedEnded, startAt: "2026-10-29T10:00", endAt: "2026-10-29T19:00" },
     ]);
     const data = (await s.app.inject({ url: `/api/leave-requests/${request.id}/print-data` })).json<LeavePrintData>();
     expect(data.checkboxes.map((c) => c.leaveTypeId)).toEqual([s.annual, s.sick, lastDay, usedEnded]);
@@ -904,7 +1113,7 @@ describe("휴가원 출력", () => {
     expect(data.balanceTable.map((r) => r.leaveTypeId)).not.toContain(ended);
   });
 
-  it("첫 부여 후 기간 숨김: 첫 부여일 + N개월이 휴가 시작일 전에 지났으면 숨김, 부여받은 적 없으면 이 조건으로는 보임", async () => {
+  it("첫 부여 후 기간 숨김: 첫 부여일 + N개월이 제출일 전에 지났으면 숨김, 부여받은 적 없으면 이 조건으로는 보임", async () => {
     const s = await setup();
     // 2025-11-01 첫 부여 + 12개월 → 2026-10-31까지 보임 (뒤 부여는 기준이 아님)
     const firstYear = insertLeaveType(s.db, { name: "1년차 연가", hideAfterMonths: 12, sortOrder: 3 });
@@ -912,6 +1121,7 @@ describe("휴가원 출력", () => {
     insertGrant(s.db, { employeeId: s.emp, leaveTypeId: firstYear, grantDate: "2026-09-01", minutes: 480 });
     const never = insertLeaveType(s.db, { name: "포상휴가", hideAfterMonths: 1, sortOrder: 4 });
     const printTypes = async (date: string) => {
+      s.setToday(date);
       const { request } = await s.createOk([
         { leaveTypeId: s.annual, startAt: `${date}T10:00`, endAt: `${date}T19:00` },
       ]);
@@ -939,30 +1149,30 @@ describe("휴가원 출력", () => {
     expect(s.audits("print")).toHaveLength(1);
   });
 
-  it("미리보기·출력의 기준일은 입력 순서와 관계없이 가장 이른 항목의 시작일", async () => {
+  it("미리보기·출력의 기준일은 제출일 (항목 날짜·입력 순서·출력하는 날과 무관)", async () => {
     const s = await setup();
-    insertGrant(s.db, { employeeId: s.emp, leaveTypeId: s.annual, grantDate: "2027-01-01", minutes: 15 * 480 });
+    // 제출일(10/19) 뒤, 휴가 날짜 전에 받은 부여는 넣지 않음
+    insertGrant(s.db, { employeeId: s.emp, leaveTypeId: s.annual, grantDate: "2026-11-02", minutes: 480 });
     const items = [
-      { leaveTypeId: s.annual, startAt: "2027-01-05T10:00", endAt: "2027-01-05T19:00" },
       { leaveTypeId: s.annual, startAt: "2026-12-28T10:00", endAt: "2026-12-28T19:00" },
+      { leaveTypeId: s.annual, startAt: "2026-11-30T10:00", endAt: "2026-11-30T19:00" },
     ];
-    const preview = await s.app.inject({
-      method: "POST",
-      url: "/api/leave-requests/preview",
-      payload: { employeeId: s.emp, items },
-    });
-    expect(preview.json<LeavePreview>().year).toBe(2026);
-    expect(preview.json<LeavePreview>().balancesBefore.find((b) => b.leaveTypeId === s.annual)).toMatchObject({ year: 2026 });
+    const preview = (
+      await s.app.inject({ method: "POST", url: "/api/leave-requests/preview", payload: { employeeId: s.emp, items } })
+    ).json<LeavePreview>();
+    expect(preview).toMatchObject({ appliedOn: "2026-10-19", year: 2026 });
+    expect(preview.balancesBefore.find((b) => b.leaveTypeId === s.annual)).toMatchObject({ grantedMinutes: 7200 });
 
     const { request } = await s.createOk(items);
-    expect(request.items.map((i) => i.startAt)).toEqual(["2027-01-05T10:00", "2026-12-28T10:00"]); // 저장은 입력 순서
+    expect(request.items.map((i) => i.startAt)).toEqual(["2026-12-28T10:00", "2026-11-30T10:00"]); // 저장은 입력 순서
+    s.setToday("2026-12-30");
     const data = (await s.app.inject({ url: `/api/leave-requests/${request.id}/print-data` })).json<LeavePrintData>();
-    expect(data.year).toBe(2026);
+    expect(data).toMatchObject({ submitDate: "2026-10-19", year: 2026 });
     expect(data.balanceTable.find((b) => b.leaveTypeId === s.annual)).toMatchObject({
       grantedMinutes: 7200,
-      currentMinutes: 480,
-      usedMinutes: 480,
-      remainingMinutes: 6720,
+      currentMinutes: 960,
+      usedMinutes: 960,
+      remainingMinutes: 6240,
     });
   });
 
@@ -979,7 +1189,9 @@ describe("휴가원 출력", () => {
     for (const grantDate of ["2026-03-01", "2026-09-01"]) {
       insertGrant(s.db, { employeeId: s.emp, leaveTypeId: comp, grantDate, minutes: 5 * 480 });
     }
+    // 휴가 시작일에 낸 휴가원
     const printedRow = async (leaveTypeId: number, startAt: string, endAt: string) => {
+      s.setToday(startAt.slice(0, 10));
       const { request } = await s.createOk([{ leaveTypeId, startAt, endAt }]);
       return (await s.app.inject({ url: `/api/leave-requests/${request.id}/print-data` }))
         .json<LeavePrintData>()
@@ -999,7 +1211,8 @@ describe("휴가원 출력", () => {
       usedMinutes: 2400 + 960,
       remainingMinutes: 7200 - 3360,
     });
-    // 부여 경계: 8/27~9/3 중 3/1 부여(8/31까지)에서 쓴 3일만 금회, 9/1부터는 9/1 부여에서 씀
+    // 부여 경계: 8/27에 낸 8/27~9/3 → 3/1 부여(8/31까지)에서 3일만 금회. 9/1부터는 제출일에 쓸 수 있는 부여가
+    // 모두 소멸한 뒤라 휴가현황 밖 (9/1 부여는 제출일에 아직 없음 → 휴가현황 밖 경고)
     expect(await printedRow(comp, "2026-08-27T10:00", "2026-09-03T19:00")).toMatchObject({
       grantedMinutes: 2400,
       currentMinutes: 1440,
@@ -1008,7 +1221,7 @@ describe("휴가원 출력", () => {
     });
   });
 
-  it("금회사용은 그 휴가원 몫: 날짜가 이른 휴가원을 나중에 내도(부여 후 기간), 기존 잔여 기준일자 이전이어도(정한 날짜 소멸)", async () => {
+  it("금회사용은 그 휴가원 몫: 날짜가 이른 휴가원을 나중에 내도(부여 후 기간, 먼저 낸 뒤 날짜 휴가는 누적에 듦), 기존 잔여 기준일자 이전이어도(정한 날짜 소멸)", async () => {
     const s = await setup();
     const comp = insertLeaveType(s.db, { name: "보상", sortOrder: 3 });
     const fiscal = insertLeaveType(s.db, { name: "특별", sortOrder: 4 });
@@ -1019,19 +1232,21 @@ describe("휴가원 출력", () => {
         .json<LeavePrintData>()
         .balanceTable.find((b) => b.leaveTypeId === leaveTypeId);
 
-    // 보상: 10/1 2일, 11/5 3일. 11/9 → 11/16 → 11/2 순서로 1일씩 → 11/2는 10/1 부여에서 1일을 씀
-    // (11/2 양식에는 그날까지 받은 10/1 부여와 그날까지 쓴 휴가만: 뒤 날짜인 11/9·11/16은 먼저 냈어도 넣지 않음)
+    // 보상: 10/1 2일, 10/5 3일. 10/30에 11/9·11/16을, 10/31에 11/2를 1일씩 냄
+    // → 11/2는 날짜가 가장 이르므로 먼저 소멸하는 10/1 부여에서 1일을 씀. 누적에는 먼저 낸 11/9·11/16도 듦
     insertGrant(s.db, { employeeId: s.emp, leaveTypeId: comp, grantDate: "2026-10-01", minutes: 960 });
-    insertGrant(s.db, { employeeId: s.emp, leaveTypeId: comp, grantDate: "2026-11-05", minutes: 1440 });
+    insertGrant(s.db, { employeeId: s.emp, leaveTypeId: comp, grantDate: "2026-10-05", minutes: 1440 });
+    s.setToday("2026-10-30");
     for (const date of ["2026-11-09", "2026-11-16"]) {
       await s.createOk([{ leaveTypeId: comp, startAt: `${date}T10:00`, endAt: `${date}T19:00` }]);
     }
+    s.setToday("2026-10-31");
     const nov2 = await s.createOk([{ leaveTypeId: comp, startAt: "2026-11-02T10:00", endAt: "2026-11-02T19:00" }]);
     expect(await row(nov2.request.id, comp)).toMatchObject({
-      grantedMinutes: 960,
+      grantedMinutes: 2400,
       currentMinutes: 480,
-      usedMinutes: 480,
-      remainingMinutes: 480,
+      usedMinutes: 1440,
+      remainingMinutes: 960,
     });
 
     // 기존 잔여(기준일자 5/31)보다 앞선 4/9·4/10 휴가: 누적은 기존 사용량 그대로, 금회는 연도별·정한 날짜 소멸 모두 1일
@@ -1078,17 +1293,17 @@ describe("휴가원 출력", () => {
     expect(await row(second.request.id)).toMatchObject({ currentMinutes: 480, usedMinutes: 960 });
   });
 
-  it("부여 후 기간: 휴가 날짜 뒤에 받는 같은 해 부여로 갚을 양도 그날은 부족 (경고·출력)", async () => {
+  it("부여 후 기간: 제출일 뒤에 받는 부여로 갚을 양도 부족 (경고·출력)", async () => {
     const s = await setup();
     const comp = insertLeaveType(s.db, { name: "보상", sortOrder: 3 });
     execute(s.db, "UPDATE leave_types SET balance_mode = 'grant_period', valid_months = 6 WHERE id = ?", [comp]);
-    // 9/1 5시간, 12/1 1일 부여. 11/10 하루를 쓰면 그날 쓸 수 있는 5시간보다 3시간 모자람
+    // 9/1 5시간, 12/1 1일 부여. 10/19에 11/10 하루를 내면 제출일에 쓸 수 있는 5시간보다 3시간 모자람 (12/1 부여는 아직 없음)
     insertGrant(s.db, { employeeId: s.emp, leaveTypeId: comp, grantDate: "2026-09-01", minutes: 300 });
     insertGrant(s.db, { employeeId: s.emp, leaveTypeId: comp, grantDate: "2026-12-01", minutes: 480 });
     const { request, warnings } = await s.createOk([
       { leaveTypeId: comp, startAt: "2026-11-10T10:00", endAt: "2026-11-10T19:00" },
     ]);
-    expect(warnings.map((w) => w.message)).toEqual(["보상 잔여가 부족합니다. (2026.11.10. 기준 신청 후 잔여 -3시간)"]);
+    expect(warnings.map((w) => w.message)).toEqual(["보상 잔여가 부족합니다. (제출일 2026.10.19. 기준 신청 후 잔여 -3시간)"]);
     const data = (await s.app.inject({ url: `/api/leave-requests/${request.id}/print-data` })).json<LeavePrintData>();
     expect(data.balanceTable.find((b) => b.leaveTypeId === comp)).toMatchObject({
       grantedMinutes: 300,
@@ -1099,8 +1314,8 @@ describe("휴가원 출력", () => {
   });
 });
 
-describe("휴가원 양식의 사용 = 휴가 날짜까지 쓴 휴가 (경고는 먼저 낸 휴가원 기준)", () => {
-  it("출력·수정 미리보기는 휴가 시작일까지 쓴 휴가 + 이 휴가원 (낸 순서와 무관), 경고는 먼저 낸 휴가원만, 잔여 현황은 전체", async () => {
+describe("휴가원 양식의 사용 = 그 휴가원까지 낸 휴가원 (낸 순서 = 제출일, 번호)", () => {
+  it("22일 휴가원을 낸 뒤 18일 휴가원을 내도 22일 양식은 그대로, 18일 양식에는 먼저 낸 22일이 듦, 잔여 현황은 전체", async () => {
     const s = await setup();
     const day = (date: string, leaveTypeId = s.annual) => [
       { leaveTypeId, startAt: `${date}T10:00`, endAt: `${date}T19:00` },
@@ -1118,43 +1333,52 @@ describe("휴가원 양식의 사용 = 휴가 날짜까지 쓴 휴가 (경고는
         })
       ).json<LeavePreview>();
 
-    // 11/9, 11/16 순서로 1일씩: 11/9 휴가원에는 11/16 사용이 들어가지 않음
-    const nov9 = (await s.createOk(day("2026-11-09"))).request;
-    const nov16 = (await s.createOk(day("2026-11-16"))).request;
-    expect(await printed(nov9.id)).toMatchObject({ currentMinutes: 480, usedMinutes: 480, remainingMinutes: 15 * 480 - 480 });
-    expect(await printed(nov16.id)).toMatchObject({ currentMinutes: 480, usedMinutes: 960, remainingMinutes: 15 * 480 - 960 });
+    // 11/2에 11/23 휴가원, 11/5에 11/18 휴가원을 1일씩 냄
+    s.setToday("2026-11-02");
+    const nov23 = (await s.createOk(day("2026-11-23"))).request;
+    const original = await printed(nov23.id);
+    expect(original).toMatchObject({ currentMinutes: 480, usedMinutes: 480, remainingMinutes: 15 * 480 - 480 });
+    s.setToday("2026-11-05");
+    const nov18 = (await s.createOk(day("2026-11-18"))).request;
+    // 이미 낸 23일 양식은 날짜가 앞선 18일 휴가원이 뒤에 들어와도 그대로
+    expect(await printed(nov23.id)).toEqual(original);
+    // 18일 양식에는 먼저 낸 23일 휴가도 듦
+    expect(await printed(nov18.id)).toMatchObject({ currentMinutes: 480, usedMinutes: 960, remainingMinutes: 15 * 480 - 960 });
+    // 같은 날 낸 휴가원은 작성 순서
+    const nov24 = (await s.createOk(day("2026-11-24"))).request;
+    expect(await printed(nov24.id)).toMatchObject({ usedMinutes: 1440 });
+    expect(await printed(nov18.id)).toMatchObject({ usedMinutes: 960 });
 
-    // 날짜가 더 이른 휴가를 나중에 내면: 그 휴가원에는 그 날짜까지 쓴 것만, 뒤 날짜 휴가원에는 이 휴가가 들어감
-    const nov2 = (await s.createOk(day("2026-11-02"))).request;
-    expect(await printed(nov2.id)).toMatchObject({ usedMinutes: 480, remainingMinutes: 15 * 480 - 480 });
-    expect(await printed(nov9.id)).toMatchObject({ usedMinutes: 960 });
-
-    // 수정 미리보기도 출력과 같게: 그 날짜까지 쓴 다른 휴가원 + 이번 신청
-    const editing = await preview(nov16.id, day("2026-11-16"));
-    expect(editing.balancesBefore.find((b) => b.leaveTypeId === s.annual)?.usedMinutes).toBe(960);
-    expect(editing.balancesAfter.find((b) => b.leaveTypeId === s.annual)?.usedMinutes).toBe(1440);
+    // 수정 미리보기도 출력과 같게: 그 휴가원의 제출일 기준, 먼저 낸 휴가원 + 이번 신청
+    const editing = await preview(nov23.id, day("2026-11-23"));
+    expect(editing.appliedOn).toBe("2026-11-02");
+    expect(editing.balancesBefore.find((b) => b.leaveTypeId === s.annual)?.usedMinutes).toBe(0);
+    expect(editing.balancesAfter.find((b) => b.leaveTypeId === s.annual)?.usedMinutes).toBe(480);
 
     // 잔여 현황은 지금 전체
-    const balances = (await s.app.inject({ url: `/api/balances?employeeId=${s.emp}&year=2026` })).json<
-      { leaveTypeId: number; usedMinutes: number }[]
-    >();
+    const balances = (await s.app.inject({ url: `/api/balances?employeeId=${s.emp}&year=2026` })).json<BalanceRow[]>();
     expect(balances.find((b) => b.leaveTypeId === s.annual)?.usedMinutes).toBe(1440);
 
-    // 잔여 초과 경고: 뒤에 낸 휴가원 때문에 앞 휴가원이 부족해지지 않음 (수정·복구도)
+    // 제출일을 고치면 낸 순서가 바뀜: 18일 휴가원을 11/1에 낸 것으로 → 23일 양식에 18일이 듦
+    expect((await s.setAppliedOn(nov18.id, "2026-11-01")).statusCode).toBe(200);
+    expect(await printed(nov18.id)).toMatchObject({ usedMinutes: 480 });
+    expect(await printed(nov23.id)).toMatchObject({ usedMinutes: 960 });
+
+    // 잔여 초과 경고도 낸 순서: 뒤에 낸 휴가원 때문에 앞 휴가원이 부족해지지 않음 (수정·복구도)
     const special = insertLeaveType(s.db, { name: "특별휴가", sortOrder: 3 });
     insertGrant(s.db, { employeeId: s.emp, leaveTypeId: special, grantDate: "2026-01-01", minutes: 480 });
-    const first = await s.createOk(day("2026-11-10", special));
-    const second = await s.createOk(day("2026-11-17", special));
+    const first = await s.createOk(day("2026-11-17", special));
+    const second = await s.createOk(day("2026-11-10", special));
     expect(first.warnings).toEqual([]);
     expect(second.warnings.map((w) => w.code)).toEqual(["over_balance"]);
     expect(await printed(first.request.id, special)).toMatchObject({ remainingMinutes: 0 });
     expect(await printed(second.request.id, special)).toMatchObject({ remainingMinutes: -480 });
-    expect((await preview(first.request.id, day("2026-11-10", special))).warnings).toEqual([]);
-    expect((await s.put(first.request.id, s.body(day("2026-11-10", special)))).json<LeaveSaveResult>().warnings).toEqual(
+    expect((await preview(first.request.id, day("2026-11-17", special))).warnings).toEqual([]);
+    expect((await s.put(first.request.id, s.body(day("2026-11-17", special)))).json<LeaveSaveResult>().warnings).toEqual(
       [],
     );
     expect(
-      (await s.put(second.request.id, s.body(day("2026-11-17", special)))).json<LeaveSaveResult>().warnings.map((w) => w.code),
+      (await s.put(second.request.id, s.body(day("2026-11-10", special)))).json<LeaveSaveResult>().warnings.map((w) => w.code),
     ).toEqual(["over_balance"]);
 
     await s.app.inject({ method: "POST", url: `/api/leave-requests/${first.request.id}/cancel` });
@@ -1164,7 +1388,7 @@ describe("휴가원 양식의 사용 = 휴가 날짜까지 쓴 휴가 (경고는
     expect(await printed(second.request.id, special)).toMatchObject({ remainingMinutes: -480 });
   });
 
-  it("뒤 날짜 휴가원을 먼저 입력해 둬도 앞 날짜 휴가원 양식의 사용에 들어가지 않음 (부여 후 기간·누적)", async () => {
+  it("옛 휴가원을 순서와 다르게 다시 입력해도 제출일을 실제 날짜로 고치면 그때의 휴가현황 (부여 후 기간·누적)", async () => {
     const s = await setup();
     const day = (date: string, leaveTypeId: number) => [{ leaveTypeId, startAt: `${date}T10:00`, endAt: `${date}T19:00` }];
     // 1년차 연가: 2025-07-25 15일 부여 (12개월), 월별 특별휴가: 누적 2일 부여, 대체휴가: 누적
@@ -1176,23 +1400,32 @@ describe("휴가원 양식의 사용 = 휴가 날짜까지 쓴 휴가 (경고는
     const comp = insertLeaveType(s.db, { name: "대체휴가", sortOrder: 5, balanceMode: "cumulative" });
     insertGrant(s.db, { employeeId: s.emp, leaveTypeId: comp, grantDate: "2025-11-12", minutes: 780 });
 
-    // 지난 기록을 날짜 순서와 다르게 입력: 12-15 휴가원을 맨 마지막에 냄
-    await s.createOk(day("2025-09-19", firstYear));
-    await s.createOk(day("2025-09-26", monthly));
-    await s.createOk(day("2025-12-29", monthly));
-    await s.createOk(day("2026-04-23", firstYear));
-    await s.createOk(day("2026-04-27", firstYear));
+    // 지난 기록을 오늘(10/19) 날짜 순서와 다르게 입력: 12-15 휴가원을 맨 마지막에 냄. 제출일은 휴가 날짜로 고침
+    const entered: [string, LeaveSaveResult][] = [];
+    for (const [date, typeId] of [
+      ["2025-09-19", firstYear],
+      ["2025-09-26", monthly],
+      ["2025-12-29", monthly],
+      ["2026-04-23", firstYear],
+      ["2026-04-27", firstYear],
+    ] as const) {
+      entered.push([date, await s.createOk(day(date, typeId))]);
+    }
     const dec15 = await s.createOk([{ leaveTypeId: comp, startAt: "2025-12-15T10:00", endAt: "2025-12-15T12:00" }]);
-    const rows = (await s.app.inject({ url: `/api/leave-requests/${dec15.request.id}/print-data` })).json<LeavePrintData>()
-      .balanceTable;
-    const row = (id: number) => rows.find((r) => r.leaveTypeId === id);
+    entered.push(["2025-12-15", dec15]);
+    for (const [date, r] of entered) expect((await s.setAppliedOn(r.request.id, date)).statusCode).toBe(200);
+
+    const data = (await s.app.inject({ url: `/api/leave-requests/${dec15.request.id}/print-data` })).json<LeavePrintData>();
+    expect(data).toMatchObject({ submitDate: "2025-12-15", year: 2025 });
+    const row = (id: number) => data.balanceTable.find((r) => r.leaveTypeId === id);
     expect(row(firstYear)).toMatchObject({ grantedMinutes: 7200, usedMinutes: 480, remainingMinutes: 6720 });
     expect(row(monthly)).toMatchObject({ grantedMinutes: 960, usedMinutes: 480, remainingMinutes: 480 });
     expect(row(comp)).toMatchObject({ grantedMinutes: 780, currentMinutes: 120, usedMinutes: 120, remainingMinutes: 660 });
   });
 
-  it("부여 후 기간(날짜별 경고)·누적(뒤 연도 경고)도 뒤에 낸 휴가원 때문에 앞 휴가원 경고가 생기지 않음", async () => {
+  it("부여 후 기간·누적도 뒤에 낸 휴가원 때문에 앞 휴가원 경고가 생기지 않음", async () => {
     const s = await setup();
+    s.setToday("2026-11-02");
     const day = (date: string, leaveTypeId: number) => [{ leaveTypeId, startAt: `${date}T10:00`, endAt: `${date}T19:00` }];
     const codes = (r: { json: <T>() => T }) => r.json<LeaveSaveResult>().warnings.map((w) => w.code);
 
@@ -1205,13 +1438,106 @@ describe("휴가원 양식의 사용 = 휴가 날짜까지 쓴 휴가 (경고는
     expect(codes(await s.put(a.request.id, s.body(day("2026-11-10", comp))))).toEqual([]);
     expect(codes(await s.put(b.request.id, s.body(day("2026-11-17", comp))))).toEqual(["over_balance"]);
 
-    // 누적: 1일 부여, A(2026)·B(2027) 순서로 1일씩 → A 수정 때 2027년 부족 경고 없음
+    // 누적: 1일 부여, A(2026)·B(2027) 순서로 1일씩 → A 수정 때 경고 없음, B는 해를 넘겨도 부족
     const carry = insertLeaveType(s.db, { name: "대체", sortOrder: 4, balanceMode: "cumulative" });
     insertGrant(s.db, { employeeId: s.emp, leaveTypeId: carry, grantDate: "2026-10-01", minutes: 480 });
     const c = await s.createOk(day("2026-12-01", carry));
     const d = await s.createOk(day("2027-01-05", carry));
     expect(codes(await s.put(c.request.id, s.body(day("2026-12-01", carry))))).toEqual([]);
     expect(codes(await s.put(d.request.id, s.body(day("2027-01-05", carry))))).toEqual(["over_balance"]);
+  });
+
+  it("잔여 API date·requestId: 그 날짜에 내는 휴가원 기준 (그날까지 낸 휴가원·받은 부여, requestId 휴가원은 빼고 그 순서까지)", async () => {
+    const s = await setup();
+    const day = (date: string) => [{ leaveTypeId: s.annual, startAt: `${date}T10:00`, endAt: `${date}T19:00` }];
+    s.setToday("2026-11-02");
+    const a = (await s.createOk(day("2026-11-23"))).request;
+    s.setToday("2026-11-05");
+    const b = (await s.createOk(day("2026-11-18"))).request;
+    insertGrant(s.db, { employeeId: s.emp, leaveTypeId: s.annual, grantDate: "2026-11-04", minutes: 480 });
+    const annualAt = async (q: string) =>
+      (await s.app.inject({ url: `/api/balances?employeeId=${s.emp}&${q}` }))
+        .json<BalanceRow[]>()
+        .find((r) => r.leaveTypeId === s.annual);
+    expect(await annualAt("date=2026-11-03")).toMatchObject({ grantedMinutes: 7200, usedMinutes: 480 });
+    expect(await annualAt("date=2026-11-05")).toMatchObject({ grantedMinutes: 7680, usedMinutes: 960 });
+    expect(await annualAt(`date=2026-11-05&requestId=${b.id}`)).toMatchObject({ usedMinutes: 480 });
+    expect(await annualAt(`date=2026-11-02&requestId=${a.id}`)).toMatchObject({ usedMinutes: 0 });
+  });
+});
+
+describe("휴가원 제출일 수정", () => {
+  it("제출일만 바꿈 (항목·근무 일정 그대로), 변경 이력, 출력했으면 다시 출력 필요, 바뀐 기준의 경고", async () => {
+    const s = await setup();
+    const { request } = await s.createOk([{ leaveTypeId: s.annual, startAt: "2026-10-26T10:00", endAt: "2026-10-26T19:00" }]);
+    await s.app.inject({ method: "POST", url: `/api/leave-requests/${request.id}/print` });
+    execute(s.db, "UPDATE employees SET work_start = '13:00', work_end = '18:00' WHERE id = ?", [s.emp]);
+    s.setToday("2026-10-20");
+
+    // 다음 해로 옮기면 이 연차는 그 해 휴가현황에 들지 않음 → 경고
+    const res = await s.setAppliedOn(request.id, "2027-01-04");
+    expect(res.statusCode).toBe(200);
+    const saved = res.json<LeaveSaveResult>();
+    expect(saved.request).toMatchObject({ appliedOn: "2027-01-04", workStart: "10:00", workEnd: "19:00" });
+    expect(saved.request.items.map((i) => [i.startAt, i.minutes])).toEqual([["2026-10-26T10:00", 480]]);
+    expect(saved.warnings.map((w) => w.code)).toEqual(["outside_balance_table"]);
+    expect(needsReprint(saved.request)).toBe(true);
+    const log = s.audits("update");
+    expect(log).toHaveLength(1);
+    expect(log[0]!.summary).toContain("홍길동 휴가원 제출일 수정");
+    expect(log[0]!.summary).toContain("2026.10.19. → 2027.01.04.");
+    const data = (await s.app.inject({ url: `/api/leave-requests/${request.id}/print-data` })).json<LeavePrintData>();
+    expect(data).toMatchObject({ submitDate: "2027-01-04", year: 2027 });
+
+    // 같은 날짜면 바꾸지 않음, 날짜 형식 400
+    expect((await s.setAppliedOn(request.id, "2027-01-04")).json<LeaveSaveResult>().warnings).toEqual([]);
+    expect(s.audits("update")).toHaveLength(1);
+    expect((await s.setAppliedOn(request.id, "2027-1-4")).statusCode).toBe(400);
+  });
+
+  it("창을 연 뒤 다른 사람이 먼저 고쳤으면 409, 없으면 404, 영구 삭제된 직원의 휴가원도 제출일은 고침 (다른 수정은 409)", async () => {
+    const s = await setup();
+    const { request } = await s.createOk([{ leaveTypeId: s.annual, startAt: "2026-10-26T10:00", endAt: "2026-10-26T19:00" }]);
+    const stale = await s.app.inject({
+      method: "PUT",
+      url: `/api/leave-requests/${request.id}/applied-on`,
+      payload: { appliedOn: "2026-10-01", baseUpdatedAt: "2000-01-01 00:00:00" },
+    });
+    expect(stale.statusCode).toBe(409);
+    const missing = await s.app.inject({
+      method: "PUT",
+      url: "/api/leave-requests/999/applied-on",
+      payload: { appliedOn: "2026-10-01", baseUpdatedAt: "x" },
+    });
+    expect(missing.statusCode).toBe(404);
+    execute(s.db, "UPDATE employees SET deleted = 1, active = 0 WHERE id = ?", [s.emp]);
+    const kept = await s.setAppliedOn(request.id, "2026-10-01");
+    expect(kept.statusCode).toBe(200);
+    expect(kept.json<LeaveSaveResult>().request).toMatchObject({ appliedOn: "2026-10-01", employeeDeleted: true });
+    const item = { leaveTypeId: s.annual, startAt: "2026-10-26T10:00", endAt: "2026-10-26T19:00" };
+    expect((await s.put(request.id, s.body([item]))).statusCode).toBe(409);
+  });
+
+  it("부여 후 기간: 같은 날짜를 쓴 두 휴가원의 낸 순서를 제출일로 바꿔도 금회는 그 휴가원 몫 (SQL 결과 순서와 무관)", async () => {
+    // 01-01 4시간 부여(06-30 소멸), 04-01 5일 부여(09-30 소멸). 06-20에 A(06-30 오전)·B(06-30 오후)를 쓰고 A의 제출일만 07-02로
+    const s = await setup();
+    const comp = insertLeaveType(s.db, { name: "대체", sortOrder: 3 });
+    execute(s.db, "UPDATE leave_types SET balance_mode = 'grant_period', valid_months = 6 WHERE id = ?", [comp]);
+    insertGrant(s.db, { employeeId: s.emp, leaveTypeId: comp, grantDate: "2026-01-01", minutes: 240 });
+    insertGrant(s.db, { employeeId: s.emp, leaveTypeId: comp, grantDate: "2026-04-01", minutes: 2400 });
+    s.setToday("2026-06-20");
+    const a = (await s.createOk([{ leaveTypeId: comp, startAt: "2026-06-30T10:00", endAt: "2026-06-30T15:00" }])).request;
+    await s.createOk([{ leaveTypeId: comp, startAt: "2026-06-30T15:00", endAt: "2026-06-30T19:00" }]);
+    const res = await s.setAppliedOn(a.id, "2026-07-02");
+    expect(res.json<LeaveSaveResult>().warnings).toEqual([]);
+    const row = async () =>
+      (await s.app.inject({ url: `/api/leave-requests/${a.id}/print-data` }))
+        .json<LeavePrintData>()
+        .balanceTable.find((b) => b.leaveTypeId === comp);
+    const expected = { grantedMinutes: 2400, currentMinutes: 240, usedMinutes: 240, remainingMinutes: 2160 };
+    expect(await row()).toMatchObject(expected);
+    execute(s.db, "PRAGMA reverse_unordered_selects = ON");
+    expect(await row()).toMatchObject(expected);
   });
 });
 
@@ -1225,31 +1551,33 @@ describe("부여 후 기간 잔여 초과 경고", () => {
     return { ...s, comp, day, messages };
   }
 
-  it("먼저 낸 다음 해 휴가원이 쓸 부여를 가져가면 경고 (이미 부족하던 날은 경고 안 함)", async () => {
-    // 11/1 1일 부여 (2027-04-30까지). 2027-02-01을 먼저 내고 2026-11-20을 나중에 냄
+  it("먼저 낸 다음 해 휴가원이 그 부여를 가져가면 뒤에 낸 휴가원에 경고, 부여가 소멸한 뒤 날짜는 휴가현황 밖 경고", async () => {
+    // 11/1 1일 부여 (2027-04-30까지). 11/2에 2027-02-01을 먼저 내고 2026-11-20을 나중에 냄
     const s = await compSetup();
+    s.setToday("2026-11-02");
     insertGrant(s.db, { employeeId: s.emp, leaveTypeId: s.comp, grantDate: "2026-11-01", minutes: 480 });
     expect(s.messages(await s.createOk(s.day("2027-02-01")))).toEqual([]);
-    // 11-20에 보면 그 부여에서 2027-02-01 몫까지 가져가므로 그날 이미 부족
     expect(s.messages(await s.createOk(s.day("2026-11-20")))).toEqual([
-      "보상 잔여가 부족합니다. (2026.11.20. 기준 신청 후 잔여 -1일)",
+      "보상 잔여가 부족합니다. (제출일 2026.11.02. 기준 신청 후 잔여 -1일)",
     ]);
 
-    // 부여가 소멸한 뒤(2027-06-01)의 휴가원은 이번 휴가원과 관계없이 부족 → 이번 휴가원에는 경고 없음
+    // 제출일에 쓸 수 있는 부여가 모두 소멸한 뒤(2027-06-01)의 휴가는 그 휴가현황에 들지 않음 → 휴가현황 밖 경고,
+    // 이 휴가원 때문에 다른 휴가원이 부족해지지도 않음
     const t = await compSetup();
+    t.setToday("2026-11-02");
     insertGrant(t.db, { employeeId: t.emp, leaveTypeId: t.comp, grantDate: "2026-11-01", minutes: 480 });
     expect(t.messages(await t.createOk(t.day("2027-06-01")))).toEqual([
-      "보상 잔여가 부족합니다. (2027.06.01. 기준 신청 후 잔여 -1일)",
+      "이번 보상 사용이 제출일 2026.11.02. 기준 휴가현황에 들지 않습니다. 제출일과 휴가 날짜를 확인하세요.",
     ]);
     expect(t.messages(await t.createOk(t.day("2026-11-20")))).toEqual([]);
   });
 
-  it("그날 쓸 수 있는 부여가 소멸한 뒤 생기는 다른 휴가원의 부족은 이번 휴가원 경고·출력에 넣지 않음 (잔여 현황은 미리 뺌)", async () => {
+  it("제출일에 쓸 수 있는 부여가 소멸한 뒤의 휴가는 휴가현황 밖 (이번 휴가원은 경고, 다른 휴가원은 넣지 않음), 잔여 현황은 미리 뺌", async () => {
     const s = await compSetup();
-    // 6/1 1일 부여 (11/30까지). 12/21(먼저 냄)은 쓸 부여가 없어 부족, 11/10(나중에 냄)은 6/1 부여를 씀
+    // 6/1 1일 부여 (11/30까지). 12/21(먼저 냄)은 그 부여가 소멸한 뒤라 휴가현황 밖, 11/10(나중에 냄)은 6/1 부여를 씀
     insertGrant(s.db, { employeeId: s.emp, leaveTypeId: s.comp, grantDate: "2026-06-01", minutes: 480 });
     expect(s.messages(await s.createOk(s.day("2026-12-21")))).toEqual([
-      "보상 잔여가 부족합니다. (2026.12.21. 기준 신청 후 잔여 -1일)",
+      "이번 보상 사용이 제출일 2026.10.19. 기준 휴가현황에 들지 않습니다. 제출일과 휴가 날짜를 확인하세요.",
     ]);
     const nov10 = await s.createOk(s.day("2026-11-10"));
     expect(nov10.warnings).toEqual([]);
@@ -1263,6 +1591,48 @@ describe("부여 후 기간 잔여 초과 경고", () => {
     // 잔여 현황(오늘 10/19)은 그 해 말까지 생길 부족을 미리 뺌
     const balances = (await s.app.inject({ url: `/api/balances?employeeId=${s.emp}&year=2026` })).json<BalanceRow[]>();
     expect(balances.find((b) => b.leaveTypeId === s.comp)).toMatchObject({ remainingMinutes: -480 });
+  });
+
+  it("제출일에 쓸 수 있는 부여가 없으면 다음 해 휴가도 휴가현황 밖이 아니라 잔여 부족", async () => {
+    // 03-01 부여는 08-31에 소멸. 12-28에 2027-01-05 휴가원
+    const s = await compSetup();
+    insertGrant(s.db, { employeeId: s.emp, leaveTypeId: s.comp, grantDate: "2026-03-01", minutes: 480 });
+    s.setToday("2026-12-28");
+    const saved = await s.createOk(s.day("2027-01-05"));
+    expect(s.messages(saved)).toEqual(["보상 잔여가 부족합니다. (제출일 2026.12.28. 기준 신청 후 잔여 -1일)"]);
+    const data = (await s.app.inject({ url: `/api/leave-requests/${saved.request.id}/print-data` })).json<LeavePrintData>();
+    expect(data.balanceTable.find((b) => b.leaveTypeId === s.comp)).toMatchObject({
+      grantedMinutes: 0,
+      currentMinutes: 480,
+      usedMinutes: 480,
+      remainingMinutes: -480,
+    });
+  });
+
+  it("늦게 낸 앞 날짜 휴가가 소멸한 부여를 쓰고 먼저 낸 휴가원을 다른 부여로 밀어내면 그만큼 금회 (휴가현황 밖 경고 없음)", async () => {
+    // 1개월: 11-16 부여(12-15까지), 12-01 부여(12-31까지). 12-09에 12-10(O), 12-20에 아팠던 12-08(C)을 냄
+    const s = await compSetup();
+    execute(s.db, "UPDATE leave_types SET valid_months = 1 WHERE id = ?", [s.comp]);
+    insertGrant(s.db, { employeeId: s.emp, leaveTypeId: s.comp, grantDate: "2026-11-16", minutes: 480 });
+    insertGrant(s.db, { employeeId: s.emp, leaveTypeId: s.comp, grantDate: "2026-12-01", minutes: 480 });
+    const row = async (id: number) =>
+      (await s.app.inject({ url: `/api/leave-requests/${id}/print-data` }))
+        .json<LeavePrintData>()
+        .balanceTable.find((b) => b.leaveTypeId === s.comp);
+    s.setToday("2026-12-09");
+    const o = await s.createOk(s.day("2026-12-10"));
+    s.setToday("2026-12-20");
+    const preview = await s.app.inject({
+      method: "POST",
+      url: "/api/leave-requests/preview",
+      payload: { employeeId: s.emp, items: s.day("2026-12-08") },
+    });
+    expect(preview.json<LeavePreview>().warnings).toEqual([]);
+    const c = await s.createOk(s.day("2026-12-08"));
+    expect(c.warnings).toEqual([]);
+    expect(await row(c.request.id)).toMatchObject({ grantedMinutes: 480, currentMinutes: 480, usedMinutes: 480, remainingMinutes: 0 });
+    // 먼저 낸 O의 양식은 그대로
+    expect(await row(o.request.id)).toMatchObject({ grantedMinutes: 960, currentMinutes: 480, usedMinutes: 480, remainingMinutes: 480 });
   });
 });
 
