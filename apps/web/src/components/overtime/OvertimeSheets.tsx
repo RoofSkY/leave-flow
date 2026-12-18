@@ -1,14 +1,13 @@
 // 시간외근무 신청서 A4 양식 (원본 HWP 양식 재현). 표는 CSS grid 로 그려 상세내용 칸이 남은 높이를 채움 → 항상 한 장.
 import {
   SOLDIER_FORM_DEPARTMENT,
-  formatHoursMinutes,
   formatPeriod,
   type OvertimeCategory,
   type OvertimePrintData,
 } from "@leave-flow/shared";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ApprovalBox, DocCheck, DocFooterLogo, PrintSheet } from "../print/PrintShell.tsx";
-import { dotDate, targetDays } from "./labels.ts";
+import { dotDate, targetAmount, targetDays } from "./labels.ts";
 import "./overtimePrint.css";
 
 function Cell({
@@ -88,7 +87,7 @@ function DetailBody({
   );
 }
 
-/** 일반 시간외근무 신청서. 누적은 출력하지 않음 */
+/** 일반 시간외근무 신청서. 금일발생은 사람마다 한 줄, 누적은 출력하지 않음 */
 export function GeneralOvertimeSheet({ data }: { data: OvertimePrintData }) {
   const r = data.request;
   return (
@@ -130,8 +129,12 @@ export function GeneralOvertimeSheet({ data }: { data: OvertimePrintData }) {
           <Cell col="2" row="4" className="otp-strong">
             대체휴가
           </Cell>
-          <Cell col="3 / span 3" row="4" className="otp-small">
-            {formatHoursMinutes(r.minutes ?? 0)}
+          <Cell col="3 / span 3" row="4" className="otp-small otp-lines">
+            {r.targets.map((t) => (
+              <div key={t.employeeId}>
+                {t.employeeName} – {targetAmount(t)}
+              </div>
+            ))}
           </Cell>
           <Cell col="1" row="5" head>
             상세내용
@@ -142,6 +145,7 @@ export function GeneralOvertimeSheet({ data }: { data: OvertimePrintData }) {
               options={[
                 ["official_event", " 공식행사"],
                 ["special_work", " 특별근무"],
+                ["other", r.category === "other" ? ` 기타 (${r.categoryOther})` : " 기타"],
               ]}
               text={r.workDetails}
               closing="상기와 같이 시간 외 근무를 신청합니다."

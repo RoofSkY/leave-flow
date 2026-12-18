@@ -6,7 +6,7 @@ import {
   dayMinutesOf,
   editBaseInput,
   formatDotDate,
-  formatHoursMinutes,
+  formatLeaveMinutes,
   formatPeriod,
   leaveTypeAppliesTo,
   overtimeAwardInput,
@@ -39,6 +39,7 @@ interface TargetInput {
   employeeName: string;
   leaveTypeId: number;
   minutes: number;
+  dayMinutes: number;
   days: number | null;
   month: number | null;
 }
@@ -110,9 +111,9 @@ export function createOvertime(ctx: AppContext, ip: string, body: unknown): Over
     const now = ctx.now();
     const id = execute(
       db,
-      `INSERT INTO overtime_requests (kind, work_start_at, work_end_at, minutes, cumulative_note, category,
+      `INSERT INTO overtime_requests (kind, work_start_at, work_end_at, cumulative_note, category, category_other,
          work_details, paid_on, status, created_at, updated_at)
-       VALUES (:kind, :work_start_at, :work_end_at, :minutes, :cumulative_note, :category,
+       VALUES (:kind, :work_start_at, :work_end_at, :cumulative_note, :category, :category_other,
          :work_details, :paid_on, 'active', :now, :now)`,
       { ...docColumns(input), kind: input.kind, now },
     ).lastInsertRowid;
@@ -154,9 +155,9 @@ export function updateOvertime(ctx: AppContext, ip: string, id: number, body: un
     const now = ctx.now();
     execute(
       db,
-      `UPDATE overtime_requests SET work_start_at = :work_start_at, work_end_at = :work_end_at, minutes = :minutes,
-         cumulative_note = :cumulative_note, category = :category, work_details = :work_details, paid_on = :paid_on,
-         updated_at = :now
+      `UPDATE overtime_requests SET work_start_at = :work_start_at, work_end_at = :work_end_at,
+         cumulative_note = :cumulative_note, category = :category, category_other = :category_other,
+         work_details = :work_details, paid_on = :paid_on, updated_at = :now
        WHERE id = :id`,
       { ...docColumns(input), now, id },
     );
@@ -282,18 +283,18 @@ function docColumns(input: OvertimeInput) {
     ? {
         work_start_at: input.workStartAt,
         work_end_at: input.workEndAt,
-        minutes: input.minutes,
         cumulative_note: input.cumulativeNote,
         category: input.category,
+        category_other: input.category === "other" ? input.categoryOther : "",
         work_details: input.workDetails,
         paid_on: null,
       }
     : {
         work_start_at: null,
         work_end_at: null,
-        minutes: null,
         cumulative_note: "",
         category: input.category,
+        category_other: "",
         work_details: input.workDetails,
         paid_on: input.paidOn,
       };
@@ -312,25 +313,33 @@ function assertNoDeletedTarget(req: OvertimeRequest): void {
  * 고른 적립 종류는 활성이고 그 직원에게 적용되는 종류여야 함.
  * 수정할 때 원래 대상이던 직원은 그 뒤 비활성·구분 변경되었어도 그대로 둘 수 있고 (원래 고른 종류도 마찬가지),
  * 성명도 작성 시점 값을 그대로 둔다 (그 뒤 이름이 바뀌어도 제출된 양식의 성명이 바뀌지 않도록).
- * 수정 때 새로 추가한 대상만 지금 이름으로 기록.
+ * 수정 때 새로 추가한 대상만 지금 이름으로 기록. 1일 길이도 같음 (일반 금일발생을 일·시간·분으로 보여 줄 때 그대로).
  */
 function resolveTargets(db: Db, input: OvertimeInput, existing: OvertimeRequest | null): TargetInput[] {
   const stored = new Map(existing?.targets.map((t) => [t.employeeId, t]) ?? []);
   const items =
     input.kind === "general"
-      ? input.targets.map((t) => ({ employeeId: t.employeeId, leaveTypeId: t.leaveTypeId, days: null, month: null }))
+      ? input.targets.map((t) => ({
+          employeeId: t.employeeId,
+          leaveTypeId: t.leaveTypeId,
+          minutes: t.minutes,
+          days: null,
+          month: null,
+        }))
       : input.targets.map((t) => ({
           employeeId: t.employeeId,
           leaveTypeId: t.leaveTypeId,
+          minutes: null,
           days: t.days,
           month: "month" in t ? t.month : null,
         }));
   return items.map((t) => {
     const e = getEmployee(db, t.employeeId);
     if (!e) throw badRequest("선택한 직원을 찾을 수 없습니다.");
-    // 일반: 금일발생(대상 전원 같은 시간), 요원·시상: 일수 × 그 요원의 하루 근무시간
-    const minutes = t.days === null ? (input.kind === "general" ? input.minutes : 0) : t.days * dayMinutesOf(e);
     const prev = stored.get(e.id);
+    // 일반: 대상자마다 넣은 금일발생 (1일은 처음 대상으로 저장할 때 값), 요원·시상: 일수 × 그 요원의 지금 하루 근무시간
+    const dayMinutes = t.minutes !== null && prev ? prev.dayMinutes : dayMinutesOf(e);
+    const minutes = t.minutes ?? (t.days ?? 0) * dayMinutes;
     if (prev === undefined) {
       if (!e.active) throw badRequest(`${e.name}님은 비활성 직원이라 선택할 수 없습니다.`);
       if (input.kind !== "general" && !e.isSocialServiceAgent) {
@@ -343,7 +352,7 @@ function resolveTargets(db: Db, input: OvertimeInput, existing: OvertimeRequest 
       if (!type.active) throw badRequest(`비활성화된 휴가 종류(${type.name})는 고를 수 없습니다.`);
       if (!leaveTypeAppliesTo(type, e)) throw badRequest(`${e.name}님에게 적용되지 않는 휴가 종류입니다. (${type.name})`);
     }
-    return { ...t, minutes, employeeName: prev?.employeeName ?? e.name };
+    return { ...t, minutes, dayMinutes, employeeName: prev?.employeeName ?? e.name };
   });
 }
 
@@ -353,10 +362,10 @@ function writeTargets(db: Db, id: number, targets: readonly TargetInput[]): void
   targets.forEach((t, i) =>
     execute(
       db,
-      `INSERT INTO overtime_targets (overtime_request_id, employee_id, employee_name, minutes, days, month, sort_order,
-         leave_type_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, t.employeeId, t.employeeName, t.minutes, t.days, t.month, i, t.leaveTypeId],
+      `INSERT INTO overtime_targets (overtime_request_id, employee_id, employee_name, minutes, day_minutes, days, month,
+         sort_order, leave_type_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, t.employeeId, t.employeeName, t.minutes, t.dayMinutes, t.days, t.month, i, t.leaveTypeId],
     ),
   );
 }
@@ -441,6 +450,13 @@ function targetNames(req: OvertimeRequest): string {
     : req.targets.map((t) => `${t.employeeName} ${t.days ?? 0}일`).join(", ");
 }
 
+/** 적립 기록용: 일반은 "홍길동 2시간 30분, 김철수 1일", 요원·시상은 targetNames 와 같음 */
+function targetAmounts(req: OvertimeRequest): string {
+  return req.kind === "general"
+    ? req.targets.map((t) => `${t.employeeName} ${formatLeaveMinutes(t.minutes, t.dayMinutes)}`).join(", ")
+    : targetNames(req);
+}
+
 /** 변경 이력용 한 줄 설명 */
 function describe(req: OvertimeRequest): string {
   if (req.kind === "general") {
@@ -455,8 +471,6 @@ function writeAccrueAudit(db: Db, ip: string, req: OvertimeRequest, now: string)
   typeNames.delete(undefined);
   const typeName = [...typeNames].join("·") || "휴가";
   const grantDate = req.kind === "general" ? (req.workStartAt?.slice(0, 10) ?? null) : req.paidOn;
-  const amount =
-    req.kind === "general" ? ` 각 ${formatHoursMinutes(req.minutes ?? 0)}` : "";
   writeAudit(
     db,
     ip,
@@ -465,7 +479,7 @@ function writeAccrueAudit(db: Db, ip: string, req: OvertimeRequest, now: string)
       entityId: req.id,
       employeeId: soleEmployeeId(req),
       action: "accrue",
-      summary: `${typeName} 적립: ${targetNames(req)}${amount} (부여일 ${formatDotDate(grantDate ?? "")})`,
+      summary: `${typeName} 적립: ${targetAmounts(req)} (부여일 ${formatDotDate(grantDate ?? "")})`,
       after: {
         grantDate,
         targets: req.targets.map((t) => ({ employeeId: t.employeeId, leaveTypeId: t.leaveTypeId, minutes: t.minutes })),

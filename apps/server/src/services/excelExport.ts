@@ -36,9 +36,14 @@ const ALL_BORDERS: Partial<ExcelJS.Borders> = { top: THIN, left: THIN, bottom: T
 const CATEGORY_LABELS: Record<string, string> = {
   official_event: "공식행사",
   special_work: "특별근무",
+  other: "기타",
   special_leave: "특별휴가",
   award: "시상",
 };
+
+/** 상세내용 이름. 기타는 적은 내용을 붙임: "기타 (교육 참석)" */
+const overtimeDetail = (category: string, other: string) =>
+  category === "other" ? `기타 (${other})` : (CATEGORY_LABELS[category] ?? category);
 
 /** 1일 = 그 직원의 하루 근무시간 */
 const fmt = (minutes: number, dayMinutes: number) => formatLeaveMinutes(minutes, dayMinutes);
@@ -218,7 +223,7 @@ function grantsSheet(wb: ExcelJS.Workbook, db: Db, year: number): void {
   const grants = queryAll(
     db,
     `SELECT g.employee_id, g.leave_type_id, g.grant_date, g.minutes, g.note, g.source,
-            o.category AS overtime_category, o.work_details,
+            o.category AS overtime_category, o.category_other, o.work_details,
             e.name AS employee_name, e.department, e.category, e.work_start, e.work_end,
             t.name AS type_name, t.display_name
        FROM leave_grants g
@@ -233,7 +238,7 @@ function grantsSheet(wb: ExcelJS.Workbook, db: Db, year: number): void {
       ...employeeOf(r),
       date: String(r.grant_date),
       amount: fmt(toNum(r.minutes), dayOfRow(r)),
-      detail: overtime ? (CATEGORY_LABELS[String(r.overtime_category)] ?? String(r.overtime_category ?? "")) : "직접부여",
+      detail: overtime ? overtimeDetail(String(r.overtime_category ?? ""), String(r.category_other ?? "")) : "직접부여",
       work: overtime ? String(r.work_details ?? "") : String(r.note),
     };
   });

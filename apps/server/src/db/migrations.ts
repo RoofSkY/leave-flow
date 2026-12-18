@@ -3,7 +3,7 @@
 // 기록용 일시(created_at 등)는 로컬 "YYYY-MM-DD HH:MM:SS".
 // 처음 설치 시 모든 테이블은 비어 있다 (휴가 종류·공휴일도 미리 넣지 않음).
 
-import { localTimestamp, localToday } from "@leave-flow/shared";
+import { dayMinutesOf, localTimestamp, localToday } from "@leave-flow/shared";
 import { SUPER_LOGIN_ID, initialAdminHash } from "../services/auth.ts";
 import { buildPrintData, savePrintFigures } from "../services/leaveRequests.ts";
 import { getLeaveRequests } from "../services/queries.ts";
@@ -15,6 +15,8 @@ interface Migration {
   sql: string;
   /** SQL 다음에 같은 트랜잭션에서 실행할 자료 변환 (SQL로 하기 어려운 계산) */
   run?: (db: Db) => void;
+  /** 표를 다시 만드는 버전 (다른 표가 참조하는 표를 지우고 다시 만듦): 적용하는 동안 외래 키 검사를 끔 */
+  foreignKeysOff?: boolean;
 }
 
 export const migrations: Migration[] = [
@@ -430,5 +432,59 @@ DELETE FROM settings WHERE key IN ('auth.accessCode', 'auth.secret');
 UPDATE audit_logs SET action = 'create' WHERE entity = 'member' AND action = 'approve';
 UPDATE audit_logs SET action = 'delete' WHERE entity = 'member' AND action = 'reject';
 `,
+  },
+  {
+    version: 14,
+    name: "overtime_target_minutes_other",
+    foreignKeysOff: true,
+    sql: `
+-- 일반 시간외근무의 금일발생을 대상자마다 넣음 (overtime_targets.minutes). 신청서의 금일발생 열은 뺌
+-- (지금까지는 대상 전원이 같은 값이라 대상자 줄에 이미 같은 값이 있음).
+-- 상세내용에 기타(내용 직접 입력)를 더함. CHECK 를 바꾸려면 표를 다시 만들어야 함
+CREATE TABLE overtime_requests_new (
+  id              INTEGER PRIMARY KEY,
+  -- general = 일반, soldier = 사회복무요원 특별휴가, award = 사회복무요원 특별휴가(시상)
+  kind            TEXT    NOT NULL CHECK (kind IN ('general', 'soldier', 'award')),
+  work_start_at   TEXT,                       -- 일반: 근무 시작일시
+  work_end_at     TEXT,                       -- 일반: 근무 종료일시
+  cumulative_note TEXT    NOT NULL DEFAULT '',-- 일반: 누적 (선택, 출력 안 함)
+  category        TEXT    NOT NULL CHECK (category IN ('official_event', 'special_work', 'other', 'special_leave', 'award')),
+  category_other  TEXT    NOT NULL DEFAULT '',-- 일반: 상세내용이 기타일 때 적은 내용
+  work_details    TEXT    NOT NULL DEFAULT '',
+  paid_on         TEXT,                       -- 요원·시상: 지급일자
+  submitted_on    TEXT,                       -- 일반: 제출일 = 처음 출력한 날 (NULL = 미제출)
+  status          TEXT    NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'cancelled')),
+  cancelled_at    TEXT,
+  last_printed_at TEXT,
+  created_at      TEXT    NOT NULL,
+  updated_at      TEXT    NOT NULL
+);
+INSERT INTO overtime_requests_new (id, kind, work_start_at, work_end_at, cumulative_note, category, work_details, paid_on,
+  submitted_on, status, cancelled_at, last_printed_at, created_at, updated_at)
+SELECT id, kind, work_start_at, work_end_at, cumulative_note, category, work_details, paid_on,
+  submitted_on, status, cancelled_at, last_printed_at, created_at, updated_at
+FROM overtime_requests;
+DROP TABLE overtime_requests;
+ALTER TABLE overtime_requests_new RENAME TO overtime_requests;
+
+-- 대상자마다 1일 길이(분): 적립량을 일·시간·분으로 보여 줄 때 저장 당시 값을 씀 (나중에 근무시간이 바뀌어도 양식이 그대로).
+-- 요원·시상은 적립량 = 일수 × 1일 이라 그대로 나눔. 일반은 아래 run 에서 지금 근무시간으로 채움
+ALTER TABLE overtime_targets ADD COLUMN day_minutes INTEGER NOT NULL DEFAULT 480;
+UPDATE overtime_targets SET day_minutes = minutes / days WHERE days > 0;
+`,
+    run: (db) => {
+      const rows = queryAll<{ id: number; work_start: string; work_end: string }>(
+        db,
+        `SELECT ot.id, e.work_start, e.work_end FROM overtime_targets ot
+           JOIN employees e ON e.id = ot.employee_id
+          WHERE ot.days IS NULL`,
+      );
+      for (const r of rows) {
+        execute(db, "UPDATE overtime_targets SET day_minutes = ? WHERE id = ?", [
+          dayMinutesOf({ workStart: String(r.work_start), workEnd: String(r.work_end) }),
+          r.id,
+        ]);
+      }
+    },
   },
 ];

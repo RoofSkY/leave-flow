@@ -419,20 +419,31 @@ export const overtimeGeneralInput = z
   .object({
     kind: z.literal("general"),
     targets: z
-      .array(z.object({ employeeId: idSchema, leaveTypeId: accrualLeaveTypeId }))
+      .array(
+        z.object({
+          employeeId: idSchema,
+          leaveTypeId: accrualLeaveTypeId,
+          /** 금일발생(분, 10분 단위, 대상자마다) */
+          minutes: stepMinutes("금일발생"),
+        }),
+      )
       .min(1, "대상 직원을 한 명 이상 선택하세요.")
       .max(50, "대상은 50명까지 선택할 수 있습니다."),
     workStartAt: dateTimeString,
     workEndAt: dateTimeString,
-    /** 금일발생(분, 10분 단위, 대상 전원 동일) */
-    minutes: stepMinutes("금일발생"),
     cumulativeNote: trimmed(100, "누적"),
-    category: z.enum(["official_event", "special_work"], { error: "상세내용을 선택하세요." }),
+    category: z.enum(["official_event", "special_work", "other"], { error: "상세내용을 선택하세요." }),
+    /** 상세내용이 기타일 때 내용 (그 밖에는 저장하지 않음) */
+    categoryOther: trimmed(30, "기타 내용"),
     workDetails: trimmed(3000, "근무내역"),
   })
   .refine((v) => v.workEndAt > v.workStartAt, {
     error: "근무 종료일시는 시작일시보다 뒤여야 합니다.",
     path: ["workEndAt"],
+  })
+  .refine((v) => v.category !== "other" || v.categoryOther !== "", {
+    error: "기타 내용을 입력하세요.",
+    path: ["categoryOther"],
   })
   .refine((v) => new Set(v.targets.map((t) => t.employeeId)).size === v.targets.length, {
     error: "같은 직원이 중복 선택되었습니다.",

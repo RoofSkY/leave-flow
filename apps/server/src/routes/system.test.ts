@@ -281,12 +281,12 @@ describe("휴가원 관리대장 엑셀", () => {
       url: "/api/overtime",
       payload: {
         kind: "general",
-        targets: [{ employeeId: hong, leaveTypeId: comp }],
+        targets: [{ employeeId: hong, leaveTypeId: comp, minutes: 150 }],
         workStartAt: "2026-10-10T10:00",
         workEndAt: "2026-10-10T19:00",
-        minutes: 150,
         cumulativeNote: "",
         category: "special_work",
+        categoryOther: "",
         workDetails: "행사 준비",
       },
     });

@@ -13,8 +13,8 @@ const audits = (db: Db) =>
 function insertOvertimeGrant(db: Db, employeeId: number, leaveTypeId: number): number {
   const otId = execute(
     db,
-    `INSERT INTO overtime_requests (kind, work_start_at, work_end_at, minutes, category, submitted_on, created_at, updated_at)
-     VALUES ('general', '2026-10-01T19:00', '2026-10-01T21:30', 150, 'special_work', '2026-10-02', 'x', 'x')`,
+    `INSERT INTO overtime_requests (kind, work_start_at, work_end_at, category, submitted_on, created_at, updated_at)
+     VALUES ('general', '2026-10-01T19:00', '2026-10-01T21:30', 'special_work', '2026-10-02', 'x', 'x')`,
   ).lastInsertRowid;
   execute(
     db,

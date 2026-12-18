@@ -394,7 +394,7 @@ export interface LeavePrintData {
 
 /** 일반 / 사회복무요원 특별휴가 / 사회복무요원 특별휴가(시상) */
 export type OvertimeKind = "general" | "soldier" | "award";
-export type OvertimeCategory = "official_event" | "special_work" | "special_leave" | "award";
+export type OvertimeCategory = "official_event" | "special_work" | "other" | "special_leave" | "award";
 
 export interface OvertimeTarget {
   employeeId: number;
@@ -402,8 +402,10 @@ export interface OvertimeTarget {
   employeeName: string;
   /** 직원이 영구 삭제됨 (적립도 함께 삭제됨) */
   employeeDeleted: boolean;
-  /** 적립량(분). 일반 = 금일발생, 요원·시상 = 일수 × 그 요원의 하루 근무시간 */
+  /** 적립량(분). 일반 = 대상자마다 넣은 금일발생, 요원·시상 = 일수 × 1일 */
   minutes: number;
+  /** 1일(분) = 처음 대상으로 저장할 때 그 직원의 하루 근무시간 (적립량을 일·시간·분으로 보여 줄 때) */
+  dayMinutes: number;
   /** 요원·시상: 발생 일수. 일반: null */
   days: number | null;
   /** 요원: 발생 월 (1~12). 일반·시상: null */
@@ -418,11 +420,11 @@ export interface OvertimeRequest {
   /** 일반: 근무 시작·종료 일시 */
   workStartAt: string | null;
   workEndAt: string | null;
-  /** 일반: 금일발생(분, 대상 전원 동일) */
-  minutes: number | null;
   /** 일반: 누적 (선택 입력, 출력하지 않음) */
   cumulativeNote: string;
   category: OvertimeCategory;
+  /** 일반: 상세내용이 기타일 때 적은 내용 (그 밖에는 "") */
+  categoryOther: string;
   workDetails: string;
   /** 요원·시상: 지급일자 */
   paidOn: string | null;

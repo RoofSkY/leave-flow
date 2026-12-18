@@ -30,7 +30,7 @@
 }
 .otp-general {
   grid-template-columns: 31mm 32.7mm 35.8mm 22mm 1fr;
-  grid-template-rows: minmax(17mm, auto) minmax(25.5mm, auto) 7.5mm 15mm 1fr;
+  grid-template-rows: minmax(17mm, auto) minmax(25.5mm, auto) 7.5mm minmax(15mm, auto) 1fr;
 }
 .otp-soldier {
   grid-template-columns: 31mm 37.6mm 9.9mm 45.8mm 1fr;

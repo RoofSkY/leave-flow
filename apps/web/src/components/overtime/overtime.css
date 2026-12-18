@@ -195,6 +195,17 @@
   min-height: 32px;
   align-items: center;
 }
+/* 상세내용 라디오 + 기타 내용 칸 (일반) */
+.ot-category {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+.ot-category-other {
+  width: 240px;
+  max-width: 100%;
+}
 
 .ot-agent-list {
   display: flex;

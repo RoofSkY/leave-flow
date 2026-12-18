@@ -7,6 +7,86 @@ import { getLeaveRequest } from "../services/queries.ts";
 import { insertEmployee, insertGrant, insertLeaveType } from "../testing.ts";
 import { execute, openDatabase, queryAll } from "./index.ts";
 
+describe("마이그레이션 v14 overtime_target_minutes_other", () => {
+  it("신청서의 금일발생 열을 빼고 상세내용 기타를 허용, 대상자마다 1일 길이를 채움 (자료·외래 키 그대로)", () => {
+    const file = path.join(mkdtempSync(path.join(os.tmpdir(), "leave-flow-migration-")), "leave-flow.db");
+    let db = openDatabase(file);
+    const hong = insertEmployee(db, { name: "홍길동", workStart: "09:00", workEnd: "15:00" }); // 1일 5시간
+    const agent = insertEmployee(db, { name: "박요원", isSocialServiceAgent: true }); // 지금 1일 8시간
+    const comp = insertLeaveType(db, { name: "보상휴가" });
+
+    // v13 까지만 적용된 DB처럼: 신청서에 금일발생 열, 기타 없는 상세내용, 대상자 1일 열 없음
+    db.exec(`PRAGMA foreign_keys = OFF;
+      DROP TABLE overtime_requests;
+      CREATE TABLE overtime_requests (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('general', 'soldier', 'award')),
+        work_start_at TEXT, work_end_at TEXT, minutes INTEGER,
+        cumulative_note TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL CHECK (category IN ('official_event', 'special_work', 'special_leave', 'award')),
+        work_details TEXT NOT NULL DEFAULT '', paid_on TEXT, submitted_on TEXT,
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'cancelled')),
+        cancelled_at TEXT, last_printed_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+      );
+      ALTER TABLE overtime_targets DROP COLUMN day_minutes;
+      PRAGMA foreign_keys = ON;`);
+    execute(
+      db,
+      `INSERT INTO overtime_requests (id, kind, work_start_at, work_end_at, minutes, cumulative_note, category, work_details,
+         submitted_on, last_printed_at, created_at, updated_at)
+       VALUES (1, 'general', '2026-10-10T10:00', '2026-10-10T19:00', 150, '메모', 'special_work', '행사',
+         '2026-10-11', '2026-10-11 10:00:00', '2026-10-10 09:00:00', '2026-10-10 09:00:00')`,
+    );
+    execute(
+      db,
+      `INSERT INTO overtime_requests (id, kind, category, paid_on, created_at, updated_at)
+       VALUES (2, 'soldier', 'special_leave', '2026-10-15', '2026-10-15 09:00:00', '2026-10-15 09:00:00')`,
+    );
+    const target = (requestId: number, employeeId: number, minutes: number, days: number | null) =>
+      execute(
+        db,
+        `INSERT INTO overtime_targets (overtime_request_id, employee_id, employee_name, minutes, days, leave_type_id)
+         VALUES (?, ?, '', ?, ?, ?)`,
+        [requestId, employeeId, minutes, days, comp],
+      );
+    target(1, hong, 150, null);
+    target(2, agent, 600, 2); // 저장할 때 1일 5시간이던 요원
+    execute(
+      db,
+      `INSERT INTO leave_grants (employee_id, leave_type_id, grant_date, minutes, note, source, overtime_request_id,
+         created_at, updated_at)
+       VALUES (?, ?, '2026-10-10', 150, '', 'overtime', 1, '2026-10-10 09:00:00', '2026-10-10 09:00:00')`,
+      [hong, comp],
+    );
+    execute(db, "DELETE FROM schema_migrations WHERE version = 14");
+    db.close();
+    db = openDatabase(file);
+    try {
+      const columns = queryAll<{ name: string }>(db, "PRAGMA table_info(overtime_requests)").map((c) => c.name);
+      expect(columns).not.toContain("minutes");
+      expect(columns).toContain("category_other");
+      expect(queryAll(db, "SELECT id, kind, cumulative_note, category, category_other, submitted_on, last_printed_at FROM overtime_requests")).toEqual([
+        { id: 1, kind: "general", cumulative_note: "메모", category: "special_work", category_other: "", submitted_on: "2026-10-11", last_printed_at: "2026-10-11 10:00:00" },
+        { id: 2, kind: "soldier", cumulative_note: "", category: "special_leave", category_other: "", submitted_on: null, last_printed_at: null },
+      ]);
+      // 일반 = 그 직원의 지금 하루 근무시간, 요원 = 적립량 ÷ 일수 (저장할 때 값)
+      expect(queryAll(db, "SELECT overtime_request_id, minutes, day_minutes FROM overtime_targets ORDER BY id")).toEqual([
+        { overtime_request_id: 1, minutes: 150, day_minutes: 300 },
+        { overtime_request_id: 2, minutes: 600, day_minutes: 300 },
+      ]);
+      expect(queryAll(db, "PRAGMA foreign_keys")).toEqual([{ foreign_keys: 1 }]);
+      expect(queryAll(db, "PRAGMA foreign_key_check")).toEqual([]);
+      execute(db, "UPDATE overtime_requests SET category = 'other', category_other = '교육 참석' WHERE id = 1");
+      // 다시 만든 표도 대상자·적립과 연결됨 (지우면 함께 지워짐)
+      execute(db, "DELETE FROM overtime_requests WHERE id = 1");
+      expect(queryAll(db, "SELECT overtime_request_id FROM overtime_targets")).toEqual([{ overtime_request_id: 2 }]);
+      expect(queryAll(db, "SELECT id FROM leave_grants WHERE source = 'overtime'")).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
 describe("마이그레이션 v13 members_by_admin", () => {
   it("가입 신청(수락 전)과 접속 코드를 지우고, admin 계정을 표시하고, 가입 수락·거절 기록은 계정 추가·삭제로", () => {
     const file = path.join(mkdtempSync(path.join(os.tmpdir(), "leave-flow-migration-")), "leave-flow.db");
@@ -190,8 +270,8 @@ describe("마이그레이션 v8 overtime_grant_date_work_date", () => {
       Number(
         execute(
           db,
-          `INSERT INTO overtime_requests (kind, work_start_at, work_end_at, minutes, category, submitted_on, paid_on,
-             created_at, updated_at) VALUES (?, ?, ?, 120, 'special_work', ?, ?, 'x', 'x')`,
+          `INSERT INTO overtime_requests (kind, work_start_at, work_end_at, category, submitted_on, paid_on,
+             created_at, updated_at) VALUES (?, ?, ?, 'special_work', ?, ?, 'x', 'x')`,
           [kind, workStartAt, workStartAt, submittedOn, paidOn],
         ).lastInsertRowid,
       );
@@ -245,8 +325,8 @@ describe("마이그레이션 v9 overtime_accrue_on_save", () => {
       const id = Number(
         execute(
           db,
-          `INSERT INTO overtime_requests (kind, work_start_at, work_end_at, minutes, category, status, created_at, updated_at)
-           VALUES ('general', ?, ?, 120, 'special_work', ?, 'x', 'x')`,
+          `INSERT INTO overtime_requests (kind, work_start_at, work_end_at, category, status, created_at, updated_at)
+           VALUES ('general', ?, ?, 'special_work', ?, 'x', 'x')`,
           [start, end, status],
         ).lastInsertRowid,
       );

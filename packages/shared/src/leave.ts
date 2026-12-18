@@ -263,7 +263,7 @@ export function formatLeaveMinutes(minutes: number, dayMinutes: number): string 
   return parts.length ? `${sign}${parts.join(" ")}` : "0일";
 }
 
-/** 분 → "2시간 30분" (일로 묶지 않음. 여러 직원에게 같은 시간을 적립하는 일반 시간외근무용). 0이면 "0시간" */
+/** 분 → "2시간 30분" (일로 묶지 않음. 1일 길이 안내용). 0이면 "0시간" */
 export function formatHoursMinutes(minutes: number): string {
   const sign = minutes < 0 ? "-" : "";
   const rest = Math.abs(minutes);

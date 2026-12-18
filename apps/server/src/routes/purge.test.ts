@@ -176,14 +176,14 @@ describe("직원 영구 삭제", () => {
     const created = await inject(t, "POST", "/api/overtime", {
       kind: "general",
       targets: [
-        { employeeId: t.hong, leaveTypeId: comp },
-        { employeeId: t.kim, leaveTypeId: comp },
+        { employeeId: t.hong, leaveTypeId: comp, minutes: 120 },
+        { employeeId: t.kim, leaveTypeId: comp, minutes: 120 },
       ],
       workStartAt: "2026-10-10T10:00",
       workEndAt: "2026-10-10T19:00",
-      minutes: 120,
       cumulativeNote: "",
       category: "special_work",
+      categoryOther: "",
       workDetails: "행사",
     });
     const id = created.json<OvertimeRequest>().id;

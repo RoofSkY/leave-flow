@@ -1,4 +1,4 @@
-import { formatHoursMinutes, needsReprint, type OvertimeKind, type OvertimeRequest } from "@leave-flow/shared";
+import { needsReprint, type OvertimeKind, type OvertimeRequest } from "@leave-flow/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -30,7 +30,14 @@ import {
 import { GeneralOvertimeEditor } from "../../components/overtime/GeneralOvertimeEditor.tsx";
 import { SoldierOvertimeEditor } from "../../components/overtime/SoldierOvertimeEditor.tsx";
 import { overtimeApi, useAccrualTypes, useOvertimeList } from "../../components/overtime/api.ts";
-import { CATEGORY_LABEL, KIND_LABEL, dotDate, targetDays, targetSummary } from "../../components/overtime/labels.ts";
+import {
+  KIND_LABEL,
+  categoryText,
+  dotDate,
+  targetAmount,
+  targetDays,
+  targetSummary,
+} from "../../components/overtime/labels.ts";
 import "../../components/overtime/overtime.css";
 import {
   Badge,
@@ -111,12 +118,12 @@ export function OvertimePage() {
     return () => clearTimeout(timer);
   }, [flashId]);
 
-  /** 확인 창에 보여 줄 적립 내용: "보상휴가 1인당 2시간 30분" / "요원휴가 박요원 1일, 최요원 2일" */
+  /** 확인 창에 보여 줄 적립 내용: "보상휴가 홍길동 2시간 30분, 김철수 1일" / "요원휴가 박요원 1일, 최요원 2일" */
   const accrualText = (r: OvertimeRequest) => {
     const names = accrual.namesOf(r.targets);
     if (!names) return "";
     return r.kind === "general"
-      ? `${names} 1인당 ${formatHoursMinutes(r.minutes ?? 0)}`
+      ? `${names} ${r.targets.map((t) => `${t.employeeName} ${targetAmount(t)}`).join(", ")}`
       : `${names} ${r.targets.map((t) => `${t.employeeName} ${t.days ?? 0}일`).join(", ")}`;
   };
   const docLabel = (r: OvertimeRequest) =>
@@ -276,7 +283,6 @@ export function OvertimePage() {
                 <tr>
                   <th>근무일시</th>
                   <th>대상</th>
-                  <th className="num">금일발생</th>
                   <th>상세내용</th>
                   <th>상태</th>
                   <th>최근 출력</th>
@@ -309,10 +315,13 @@ export function OvertimePage() {
                         {r.workStartAt && r.workEndAt ? formatRangeKo(r.workStartAt, r.workEndAt, true) : "-"}
                       </td>
                       <td className="ot-targets">
-                        {targetSummary(r)}
-                        {r.targets.some((t) => t.employeeDeleted) && <span className="muted"> (삭제된 직원 포함)</span>}
+                        {r.targets.map((t) => (
+                          <div key={t.employeeId} className="nowrap">
+                            {t.employeeName} – {targetAmount(t)}
+                            {t.employeeDeleted && <span className="muted"> (삭제된 직원)</span>}
+                          </div>
+                        ))}
                       </td>
-                      <td className="num nowrap">{formatHoursMinutes(r.minutes ?? 0)}</td>
                     </>
                   ) : (
                     <>
@@ -328,7 +337,7 @@ export function OvertimePage() {
                     </>
                   )}
                   <td className="ot-details">
-                    {CATEGORY_LABEL[r.category]}
+                    {categoryText(r)}
                     {r.workDetails && (
                       <span className="ot-details-text" title={r.workDetails}>
                         {r.workDetails}

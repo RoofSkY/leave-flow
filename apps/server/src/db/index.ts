@@ -28,15 +28,24 @@ function migrate(db: Db): void {
   );
   for (const m of [...migrations].sort((a, b) => a.version - b.version)) {
     if (applied.has(m.version)) continue;
-    transaction(db, () => {
-      db.exec(m.sql);
-      m.run?.(db);
-      execute(db, "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)", [
-        m.version,
-        m.name,
-        localTimestamp(),
-      ]);
-    });
+    // 표를 다시 만드는 버전: 외래 키 검사는 트랜잭션 밖에서만 끌 수 있음. 끝나기 전에 어긋난 참조가 없는지 확인
+    if (m.foreignKeysOff) db.exec("PRAGMA foreign_keys = OFF;");
+    try {
+      transaction(db, () => {
+        db.exec(m.sql);
+        m.run?.(db);
+        if (m.foreignKeysOff && queryAll(db, "PRAGMA foreign_key_check").length > 0) {
+          throw new Error(`마이그레이션 v${m.version} 뒤 외래 키가 어긋납니다.`);
+        }
+        execute(db, "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)", [
+          m.version,
+          m.name,
+          localTimestamp(),
+        ]);
+      });
+    } finally {
+      if (m.foreignKeysOff) db.exec("PRAGMA foreign_keys = ON;");
+    }
   }
 }
 

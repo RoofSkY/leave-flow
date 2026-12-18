@@ -45,26 +45,33 @@ describe("time", () => {
 });
 
 describe("schemas", () => {
-  it("일반 시간외근무: 10분 단위 금일발생", () => {
+  it("일반 시간외근무: 대상자마다 10분 단위 금일발생, 기타는 내용 필수", () => {
     const base = {
       kind: "general" as const,
-      targets: [
-        { employeeId: 1, leaveTypeId: 3 },
-        { employeeId: 2, leaveTypeId: 3 },
-      ],
       workStartAt: "2026-10-03T10:00",
       workEndAt: "2026-10-03T19:00",
       cumulativeNote: "",
       category: "special_work" as const,
+      categoryOther: "",
       workDetails: "",
     };
-    expect(overtimeGeneralInput.safeParse({ ...base, minutes: 150 }).success).toBe(true);
-    expect(overtimeGeneralInput.safeParse({ ...base, minutes: 155 }).success).toBe(false);
-    const dup = [
-      { employeeId: 1, leaveTypeId: 3 },
-      { employeeId: 1, leaveTypeId: 4 },
+    const targets = (a: number, b: number) => [
+      { employeeId: 1, leaveTypeId: 3, minutes: a },
+      { employeeId: 2, leaveTypeId: 3, minutes: b },
     ];
-    expect(overtimeGeneralInput.safeParse({ ...base, minutes: 150, targets: dup }).success).toBe(false);
+    expect(overtimeGeneralInput.safeParse({ ...base, targets: targets(150, 480) }).success).toBe(true);
+    expect(overtimeGeneralInput.safeParse({ ...base, targets: targets(150, 155) }).success).toBe(false);
+    expect(overtimeGeneralInput.safeParse({ ...base, targets: targets(150, 0) }).success).toBe(false);
+    const dup = [
+      { employeeId: 1, leaveTypeId: 3, minutes: 150 },
+      { employeeId: 1, leaveTypeId: 4, minutes: 150 },
+    ];
+    expect(overtimeGeneralInput.safeParse({ ...base, targets: dup }).success).toBe(false);
+    const other = { ...base, targets: targets(150, 150), category: "other" as const };
+    expect(overtimeGeneralInput.safeParse({ ...other, categoryOther: "교육 참석" }).success).toBe(true);
+    expect(overtimeGeneralInput.safeParse({ ...other, categoryOther: " " }).error?.issues[0]?.message).toBe(
+      "기타 내용을 입력하세요.",
+    );
   });
 
   it("2000~2100년 밖의 날짜·일시는 거부", () => {
@@ -125,12 +132,12 @@ describe("schemas", () => {
     const item = { leaveTypeId: 1, startAt: "2026-10-19T10:00", endAt: "2026-10-19T19:00" };
     const general = {
       kind: "general",
-      targets: [{ employeeId: 1, leaveTypeId: 1 }],
+      targets: [{ employeeId: 1, leaveTypeId: 1, minutes: 60 }],
       workStartAt: "2026-10-03T10:00",
       workEndAt: "2026-10-03T19:00",
-      minutes: 60,
       cumulativeNote: "",
       category: "special_work",
+      categoryOther: "",
       workDetails: "",
     };
     const soldier = {
@@ -183,8 +190,9 @@ describe("schemas", () => {
       ["결재칸 부장", employeeInput, { ...employee, approvalRoles: ["부장"] }],
       ["휴가 항목 21개", leaveRequestInput, { employeeId: 1, items: Array(21).fill(item), reason: "개인 사유", emergencyContact: "010-1234-5678", handoverNote: "" }],
       ["미리보기 항목 21개", leavePreviewInput, { employeeId: 1, items: Array(21).fill(item) }],
-      ["금일발생 1.5", overtimeGeneralInput, { ...general, minutes: 1.5 }],
-      ["일반 대상 51명", overtimeGeneralInput, { ...general, targets: Array.from({ length: 51 }, (_, i) => ({ employeeId: i + 1, leaveTypeId: 1 })) }],
+      ["금일발생 1.5", overtimeGeneralInput, { ...general, targets: [{ employeeId: 1, leaveTypeId: 1, minutes: 1.5 }] }],
+      ["일반 대상 51명", overtimeGeneralInput, { ...general, targets: Array.from({ length: 51 }, (_, i) => ({ employeeId: i + 1, leaveTypeId: 1, minutes: 60 })) }],
+      ["기타 내용 31자", overtimeGeneralInput, { ...general, category: "other", categoryOther: "가".repeat(31) }],
       ["일반 상세내용", overtimeGeneralInput, { ...general, category: "x" }],
       ["요원 대상 51명", overtimeSoldierInput, { ...soldier, targets: Array.from({ length: 51 }, (_, i) => ({ employeeId: i + 1, leaveTypeId: 1, days: 1, month: 10 })) }],
       ["발생 일수 0", overtimeSoldierInput, { ...soldier, targets: [{ employeeId: 1, leaveTypeId: 1, days: 0, month: 10 }] }],

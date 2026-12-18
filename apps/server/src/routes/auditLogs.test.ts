@@ -131,12 +131,12 @@ describe("직원 필터: 대상이 여러 명인 시간외근무 신청서 (empl
 
   const generalBody = (employeeIds: number[], leaveTypeId: number) => ({
     kind: "general",
-    targets: employeeIds.map((employeeId) => ({ employeeId, leaveTypeId })),
+    targets: employeeIds.map((employeeId) => ({ employeeId, leaveTypeId, minutes: 150 })),
     workStartAt: "2026-10-10T10:00",
     workEndAt: "2026-10-10T19:00",
-    minutes: 150,
     cumulativeNote: "",
     category: "special_work",
+    categoryOther: "",
     workDetails: "행사 준비",
   });
 
