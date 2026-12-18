@@ -22,7 +22,7 @@
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 상태              | `GET /api/health` → `{ ok, version }`                                                                                                                                                                             |
 | 직원              | `GET /api/employees?includeInactive&includeDeleted`, `POST /api/employees`, `PUT /api/employees/:id`, `POST …/:id/deactivate`·`/activate`, `GET …/:id/delete-check`, `POST …/:id/delete` (`{ confirmName }`)    |
-| 휴가 종류         | `GET /api/leave-types?includeInactive`, `POST`, `PUT …/:id`, `POST …/:id/deactivate`·`/activate`, `GET …/:id/delete-check`, `POST …/:id/delete`                                                                  |
+| 휴가 종류         | `GET /api/leave-types?includeInactive`, `POST`, `PUT …/:id`, `PUT …/order` (`{ ids }`), `POST …/:id/deactivate`·`/activate`, `GET …/:id/delete-check`, `POST …/:id/delete`                                     |
 | 부여 내역         | `GET /api/grants?from&to`, `POST /api/grants/bulk` (직원 여러 명 × 종류 여러 개), `PUT …/:id`, `DELETE …/:id`                                                                                          |
 | 기존 잔여량       | `GET /api/opening-balances?year&employeeId&from&to`, `PUT /api/opening-balances` (직원·종류·연도로 저장), `DELETE …/:id`                                                                                                  |
 | 잔여              | `GET /api/balances?employeeId&year&date` → `BalanceRow[]` (`date` = 그 날짜 기준), `GET /api/balances/ledger?employeeId&year` → `EmployeeLedger` (직원별 기록: 날짜순, 종류별 누계)                                                                                                                                                              |
@@ -30,7 +30,7 @@
 | 달력·부재자       | `GET /api/calendar/events?from&to&includeCancelled`, `GET /api/absences?date`                                                                                                                                     |
 | 시간외근무 신청서 | `GET /api/overtime?kind&status&from&to`, `POST /api/overtime`, `PUT …/:id`, `POST …/:id/cancel`·`/restore`, `GET …/:id/print-data`, `POST …/:id/print`                                                              |
 | 공휴일·휴무일     | `GET /api/holidays?from&to&includeInactive`, `POST /api/holidays`, `DELETE …/:id`, `POST …/:id/restore`                                                                                                          |
-| 설정·소속·구분    | `GET`·`PUT /api/settings`, `/api/departments`·`/api/categories` (`GET`, `POST`, `PUT …/:id`, `DELETE …/:id`)                                                                                                      |
+| 설정·소속·구분    | `GET`·`PUT /api/settings`, `/api/departments`·`/api/categories` (`GET`, `POST`, `PUT …/:id`, `PUT …/order` (`{ ids }`), `DELETE …/:id`)                                                                         |
 | 사용 현황·이력    | `GET /api/usage?year`, `GET /api/audit-logs?from&to&entity&entityId&employeeId&action&page&pageSize`                                                                                                                       |
 | 시스템            | `GET /api/system/info`, `POST /api/system/update/check`·`/apply`, `PUT /api/system/nas-backup-dir`·`/backup-schedule`, `GET`·`POST /api/backups`, `POST /api/backups/restore`, `POST /api/backups/upload?name`, `GET /api/export.xlsx?year` |
 
@@ -39,6 +39,6 @@
 - **휴가원**: 휴가사유·비상연락처는 필수입니다. 잔여 초과·기간 겹침은 경고만 하고 저장합니다. 미리보기·출력의 잔여는 휴가 시작일까지 받은 부여와 그날까지 쓴 휴가(+ 이 휴가원)로 셉니다 (낸 순서와 무관). 잔여 초과 경고는 그 휴가원보다 먼저 낸 휴가원까지만 셉니다. 미차감(`noDeduct`)은 잔여에서 빼지 않고, 항목의 `manualMinutes`는 직접 입력한 사용 시간입니다.
 - **시간외근무**: 적립할 휴가 종류는 대상자마다 고릅니다(`leaveTypeId`). 모두 저장할 때 부여 내역으로 적립하고(일반의 첫 출력은 제출일만 정함), 취소하면 회수합니다. 부여일은 일반 = 근무일(근무 시작일), 사회복무요원·시상 = 지급일자입니다. 휴가원의 잔여에는 휴가 시작일까지 받은 부여만 들어갑니다. 적립된 부여는 부여 내역 API로 고칠 수 없습니다 (409).
 - **공휴일·휴무일**: 추가·삭제·되살리기 뒤 아직 끝나지 않은 휴가원을 다시 계산해 `recalculated`로 돌려줍니다. `source='auto'`는 서버를 켤 때 구글 캘린더에서 가져온 행입니다 (지우면 숨김, 되살리기 가능, 지운 날은 다시 가져오지 않음).
-- **휴가 종류**: 기록이 있으면 잔여 방식을 바꿀 수 없습니다 (409). 한 직원에게 보이는 이름이 같은 종류가 둘 이상 적용되면 409.
+- **휴가 종류**: 기록이 있으면 잔여 방식을 바꿀 수 없습니다 (409). 한 직원에게 보이는 이름이 같은 종류가 둘 이상 적용되면 409. 순서 바꾸기(`PUT …/order`)는 영구 삭제되지 않은 종류(비활성 포함) 전부의 id를 새 순서대로 보내고, 서버가 1부터 다시 매깁니다. 빠지거나 겹친 id가 있으면 409. 소속·구분의 `PUT …/order`도 같습니다 (목록 전부).
 - **영구 삭제**: 비활성인 직원·휴가 종류, 취소된 휴가원(삭제된 직원의 휴가원은 상태와 관계없이)만 지울 수 있습니다. 기록이 있으면 `confirmName`이 이름과 같아야 하고, 지우기 직전에 `pre-delete` 백업을 만듭니다.
 - **복구**: `restore`·`upload` 모두 지금 데이터를 백업한 뒤 서버를 다시 시작합니다 (종료 코드 76). leave-flow DB가 아니거나 더 새 버전의 DB면 400.

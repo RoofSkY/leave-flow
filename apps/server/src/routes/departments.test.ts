@@ -31,6 +31,26 @@ describe("소속 API", () => {
     expect(empty.statusCode).toBe(400);
   });
 
+  it("순서 바꾸기: 전부를 1부터 다시 매김 + 변경 이력, 목록이 다르면 409", async () => {
+    const { app, db } = await createTestApp();
+    const a = insertDepartment(db, "아동사업부", 1);
+    const b = insertDepartment(db, "지원사업부", 1);
+    const c = insertDepartment(db, "가족사업부", 5);
+    const order = (ids: number[]) => app.inject({ method: "PUT", url: "/api/departments/order", payload: { ids } });
+    const res = await order([c, b, a]);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().map((d: { name: string; sortOrder: number }) => [d.name, d.sortOrder])).toEqual([
+      ["가족사업부", 1],
+      ["지원사업부", 2],
+      ["아동사업부", 3],
+    ]);
+    expect(queryAll(db, "SELECT summary FROM audit_logs WHERE entity = 'department'")).toEqual([
+      { summary: "소속 순서 변경" },
+    ]);
+    expect((await order([c, b])).statusCode).toBe(409);
+    expect((await order([c, b, b])).statusCode).toBe(409);
+  });
+
   it("이름을 바꾸면 그 소속 직원도 함께 바뀌고, 이미 쓴 휴가원 소속은 그대로", async () => {
     const { app, db } = await createTestApp();
     const id = insertDepartment(db, "아동사업부");

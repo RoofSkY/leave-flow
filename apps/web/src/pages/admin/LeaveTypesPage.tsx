@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { LeaveType } from "@leave-flow/shared";
+import { useDragReorder } from "../../components/masters/dragReorder.ts";
 import { BALANCE_MODE_LABELS, balanceRuleText, targetRuleText } from "../../components/masters/labels.ts";
 import { LeaveTypeFormModal } from "../../components/masters/LeaveTypeFormModal.tsx";
 import { PermanentDeleteModal } from "../../components/masters/PermanentDeleteModal.tsx";
@@ -15,8 +16,9 @@ import {
   useConfirm,
   useToast,
 } from "../../components/ui/index.tsx";
+import { GripIcon } from "../../components/ui/icons.tsx";
 import { api, errorMessage } from "../../lib/api.ts";
-import { invalidateLeaveData, useEmployees, useLeaveTypes } from "../../lib/queries.ts";
+import { invalidateLeaveData, qk, useEmployees, useLeaveTypes } from "../../lib/queries.ts";
 import "./masters.css";
 
 /** 예시일 뿐 미리 만들지 않음 (처음 설치 시 휴가 종류는 0개) */
@@ -54,6 +56,14 @@ export function LeaveTypesPage() {
     onError: (err) => toast(errorMessage(err), "error"),
   });
 
+  // 끌어서 순서 바꾸기: 비활성 포함 전체 순서를 저장 (숨긴 비활성 종류는 제자리)
+  const drag = useDragReorder({
+    items: all,
+    url: "/api/leave-types/order",
+    queryKey: qk.leaveTypes(true),
+    refresh: () => invalidateLeaveData(qc),
+  });
+
   const onToggle = async (t: LeaveType) => {
     const ok = await confirm(
       t.active
@@ -76,7 +86,7 @@ export function LeaveTypesPage() {
     <div>
       <PageHeader
         title="휴가 종류"
-        description="휴가원에서 고를 휴가 종류입니다. 표시 순서대로 휴가원 양식의 체크박스와 휴가현황 표가 만들어집니다."
+        description="휴가원에서 고를 휴가 종류입니다. 이 목록 순서대로 휴가원 양식의 체크박스와 휴가현황 표가 만들어지며, 왼쪽 손잡이를 끌어 순서를 바꿀 수 있습니다."
         actions={
           all.length > 0 && (
             <>
@@ -121,18 +131,27 @@ export function LeaveTypesPage() {
           <table className="table">
             <thead>
               <tr>
+                <th aria-label="순서" className="drag-cell" />
                 <th>이름</th>
                 <th>잔여 차감</th>
                 <th>잔여 방식</th>
                 <th>적용 대상</th>
-                <th className="num">순서</th>
                 <th>상태</th>
                 <th aria-label="작업" />
               </tr>
             </thead>
-            <tbody>
+            <tbody {...drag.listProps}>
               {rows.map((t) => (
-                <tr key={t.id} className={t.active ? undefined : "inactive"}>
+                <tr
+                  key={t.id}
+                  className={[!t.active && "inactive", drag.rowClass(t.id)].filter(Boolean).join(" ") || undefined}
+                  {...drag.rowProps(t.id)}
+                >
+                  <td className="drag-cell">
+                    <span {...drag.handleProps(t.id)}>
+                      <GripIcon />
+                    </span>
+                  </td>
                   <td>
                     <span className="cell-name">{t.name}</span>
                     {t.displayName && t.displayName !== t.name && (
@@ -145,7 +164,6 @@ export function LeaveTypesPage() {
                     <span className="cell-sub">{balanceRuleText(t)}</span>
                   </td>
                   <td>{targetText(t)}</td>
-                  <td className="num">{t.sortOrder}</td>
                   <td>{t.active ? <Badge tone="success">활성</Badge> : <Badge>비활성</Badge>}</td>
                   <td>
                     <div className="row-actions">

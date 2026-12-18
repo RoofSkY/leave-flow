@@ -245,6 +245,36 @@ describe("휴가 종류 API", () => {
     expect(audits(db).map((l) => l.action)).toEqual(["deactivate", "activate"]);
   });
 
+  it("순서 바꾸기: 비활성 포함 전부를 1부터 다시 매김, 영구 삭제된 종류는 그대로, 목록이 다르면 409", async () => {
+    const { app, db } = await createTestApp();
+    const annual = insertLeaveType(db, { name: "연차", sortOrder: 1 });
+    const sick = insertLeaveType(db, { name: "병가", sortOrder: 1 });
+    const off = insertLeaveType(db, { name: "공가", sortOrder: 5, active: false });
+    const gone = insertLeaveType(db, { name: "옛휴가", sortOrder: 7, active: false });
+    execute(db, "UPDATE leave_types SET deleted = 1 WHERE id = ?", [gone]);
+    const order = (ids: number[]) => app.inject({ method: "PUT", url: "/api/leave-types/order", payload: { ids } });
+
+    const res = await order([off, sick, annual]);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().map((t: { name: string; sortOrder: number }) => [t.name, t.sortOrder])).toEqual([
+      ["공가", 1],
+      ["병가", 2],
+      ["연차", 3],
+    ]);
+    expect(queryAll(db, "SELECT sort_order FROM leave_types WHERE id = ?", [gone])).toEqual([{ sort_order: 7 }]);
+    expect(audits(db)).toMatchObject([{ action: "update", summary: "휴가 종류 순서 변경" }]);
+
+    // 순서가 그대로면 이력 없음
+    expect((await order([off, sick, annual])).statusCode).toBe(200);
+    expect(audits(db)).toHaveLength(1);
+
+    // 빠진 종류·겹친 id·영구 삭제된 종류·없는 종류 → 409, 빈 목록 → 400
+    for (const ids of [[off, sick], [off, sick, sick], [off, sick, annual, gone], [off, sick, 999]]) {
+      expect((await order(ids)).statusCode).toBe(409);
+    }
+    expect((await order([])).statusCode).toBe(400);
+  });
+
   it("적용 대상: 소속·구분·직원 저장, 전체로 되돌리기, 입력 검사", async () => {
     const { app, db } = await createTestApp();
     insertDepartment(db, "아동사업부", 1);

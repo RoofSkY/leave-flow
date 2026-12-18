@@ -1,10 +1,11 @@
-import { departmentInput, type Department } from "@leave-flow/shared";
+import { departmentInput, orderInput, type Department } from "@leave-flow/shared";
 import type { FastifyInstance } from "fastify";
 import type { AppContext } from "../context.ts";
 import { execute, parseJson, queryAll, queryOne, toNum, transaction, type Db, type Row } from "../db/index.ts";
 import { conflict, notFound } from "../lib/errors.ts";
 import { clientIp, parseId, parseInput } from "../lib/http.ts";
 import { writeAudit } from "../services/audit.ts";
+import { saveSortOrder } from "../services/sortOrder.ts";
 
 const SELECT = `SELECT d.*, (SELECT COUNT(*) FROM employees e WHERE e.department = d.name AND e.deleted = 0) AS employee_count
   FROM departments d`;
@@ -121,6 +122,15 @@ export function registerDepartmentRoutes(app: FastifyInstance, ctx: AppContext):
         now,
       );
       return after;
+    });
+  });
+
+  // 순서 바꾸기: 전부를 받은 순서대로 1부터 다시 매김
+  app.put("/departments/order", async (req) => {
+    const { ids } = parseInput(orderInput, req.body);
+    return transaction(db, () => {
+      saveSortOrder(db, "departments", ids, clientIp(req), ctx.now());
+      return listDepartments(db);
     });
   });
 

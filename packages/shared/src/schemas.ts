@@ -346,6 +346,11 @@ export const categoryInput = z.object({
     .max(9999, "표시 순서는 0~9999 사이로 입력하세요."),
 });
 
+/** 순서 바꾸기 (휴가 종류·소속·구분): 목록 전부의 id를 새 순서대로 */
+export const orderInput = z.object({
+  ids: z.array(idSchema).min(1, "순서를 바꿀 항목이 없습니다."),
+});
+
 const leaveRequestItemInput = z.object({
   leaveTypeId: idSchema,
   startAt: dateTimeString,

@@ -32,6 +32,22 @@ describe("구분 API", () => {
     expect(queryAll(t.db, "SELECT summary FROM audit_logs WHERE entity = 'category'")).toHaveLength(2);
   });
 
+  it("순서 바꾸기: 전부를 1부터 다시 매김 + 변경 이력, 목록이 다르면 409", async () => {
+    const t = await createTestApp();
+    const a = insertCategory(t.db, "직원");
+    const b = insertCategory(t.db, "강사");
+    const res = await inject(t, "PUT", "/api/categories/order", { ids: [a, b] });
+    expect(res.statusCode).toBe(200);
+    expect(res.json<Category[]>().map((c) => [c.name, c.sortOrder])).toEqual([
+      ["직원", 1],
+      ["강사", 2],
+    ]);
+    expect(queryAll(t.db, "SELECT summary FROM audit_logs WHERE entity = 'category'")).toEqual([
+      { summary: "구분 순서 변경" },
+    ]);
+    expect((await inject(t, "PUT", "/api/categories/order", { ids: [a] })).statusCode).toBe(409);
+  });
+
   it("직원 구분은 비우거나 목록에 있어야 함, 특별휴가 대상 여부는 구분에서 계산", async () => {
     const t = await createTestApp();
     const id = insertCategory(t.db, "사회복무요원", true);

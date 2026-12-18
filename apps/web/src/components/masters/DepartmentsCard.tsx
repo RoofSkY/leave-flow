@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { departmentInput, type Department } from "@leave-flow/shared";
-import { ChevronIcon } from "../ui/icons.tsx";
+import { GripIcon } from "../ui/icons.tsx";
 import { Button, EmptyState, ErrorText, Spinner, TextInput, useConfirm, useToast } from "../ui/index.tsx";
 import { api, errorMessage } from "../../lib/api.ts";
 import { qk, useDepartments } from "../../lib/queries.ts";
+import { useDragReorder } from "./dragReorder.ts";
 
 /** 소속 이름 검사 (서버와 같은 규칙) */
 function nameError(name: string): string | null {
@@ -91,17 +92,7 @@ export function DepartmentsCard() {
     update.mutate({ id: d.id, name, sortOrder: d.sortOrder });
   };
 
-  /** 위·아래로 순서 바꾸기 */
-  const move = (index: number, dir: -1 | 1) => {
-    const a = list[index];
-    const b = list[index + dir];
-    if (!a || !b) return;
-    // 같은 순서 값이면 자리 번호로 다시 매김
-    const orderA = a.sortOrder === b.sortOrder ? index : a.sortOrder;
-    const orderB = a.sortOrder === b.sortOrder ? index + dir : b.sortOrder;
-    update.mutate({ id: a.id, name: a.name, sortOrder: orderB });
-    update.mutate({ id: b.id, name: b.name, sortOrder: orderA });
-  };
+  const drag = useDragReorder({ items: list, url: "/api/departments/order", queryKey: qk.departments(), refresh });
 
   const askRemove = async (d: Department) => {
     const ok = await confirm({
@@ -141,9 +132,13 @@ export function DepartmentsCard() {
       ) : list.length === 0 ? (
         <EmptyState title="등록된 소속이 없습니다.">위에서 소속을 추가하세요.</EmptyState>
       ) : (
-        <ul className="dept-list">
-          {list.map((d, i) => (
-            <li key={d.id} className="dept-row">
+        <ul className="dept-list" {...drag.listProps}>
+          {list.map((d) => (
+            <li
+              key={d.id}
+              className={["dept-row", drag.rowClass(d.id)].filter(Boolean).join(" ")}
+              {...drag.rowProps(d.id)}
+            >
               {editing?.id === d.id ? (
                 <form
                   className="row dept-edit"
@@ -174,31 +169,12 @@ export function DepartmentsCard() {
                 </form>
               ) : (
                 <>
+                  <span {...drag.handleProps(d.id)}>
+                    <GripIcon />
+                  </span>
                   <span className="dept-name">{d.name}</span>
                   <span className="muted dept-count">직원 {d.employeeCount}명</span>
                   <span className="spacer" />
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon
-                    title="위로"
-                    aria-label={`${d.name} 위로`}
-                    disabled={i === 0 || update.isPending}
-                    onClick={() => move(i, -1)}
-                  >
-                    <ChevronIcon dir="up" size={12} />
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon
-                    title="아래로"
-                    aria-label={`${d.name} 아래로`}
-                    disabled={i === list.length - 1 || update.isPending}
-                    onClick={() => move(i, 1)}
-                  >
-                    <ChevronIcon dir="down" size={12} />
-                  </Button>
                   <Button size="sm" onClick={() => setEditing({ id: d.id, name: d.name })}>
                     이름 바꾸기
                   </Button>

@@ -1,10 +1,11 @@
-import { categoryInput, type Category } from "@leave-flow/shared";
+import { categoryInput, orderInput, type Category } from "@leave-flow/shared";
 import type { FastifyInstance } from "fastify";
 import type { AppContext } from "../context.ts";
 import { execute, fromBool, parseJson, queryAll, queryOne, toBool, toNum, transaction, type Db, type Row } from "../db/index.ts";
 import { conflict, notFound } from "../lib/errors.ts";
 import { clientIp, parseId, parseInput } from "../lib/http.ts";
 import { writeAudit } from "../services/audit.ts";
+import { saveSortOrder } from "../services/sortOrder.ts";
 
 const SELECT = `SELECT c.*, (SELECT COUNT(*) FROM employees e WHERE e.category = c.name AND e.deleted = 0) AS employee_count
   FROM categories c`;
@@ -134,6 +135,15 @@ export function registerCategoryRoutes(app: FastifyInstance, ctx: AppContext): v
         now,
       );
       return after;
+    });
+  });
+
+  // 순서 바꾸기: 전부를 받은 순서대로 1부터 다시 매김
+  app.put("/categories/order", async (req) => {
+    const { ids } = parseInput(orderInput, req.body);
+    return transaction(db, () => {
+      saveSortOrder(db, "categories", ids, clientIp(req), ctx.now());
+      return listCategories(db);
     });
   });
 

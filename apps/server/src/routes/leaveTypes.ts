@@ -1,4 +1,4 @@
-import { deleteInput, leaveTypeInput, type LeaveType, type LeaveTypeTarget } from "@leave-flow/shared";
+import { deleteInput, leaveTypeInput, orderInput, type LeaveType, type LeaveTypeTarget } from "@leave-flow/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { AppContext } from "../context.ts";
 import { execute, fromBool, queryOne, transaction } from "../db/index.ts";
@@ -8,6 +8,7 @@ import { writeAudit } from "../services/audit.ts";
 import { assertNoDisplayNameOverlap } from "../services/displayNames.ts";
 import { deleteLeaveType, leaveTypeDeleteCheck } from "../services/purge.ts";
 import { getLeaveType, listLeaveTypes } from "../services/queries.ts";
+import { saveSortOrder } from "../services/sortOrder.ts";
 import { categoryExists } from "./categories.ts";
 import { departmentExists } from "./departments.ts";
 
@@ -164,6 +165,15 @@ export function registerLeaveTypeRoutes(app: FastifyInstance, ctx: AppContext): 
         now,
       );
       return after;
+    });
+  });
+
+  // 순서 바꾸기: 비활성 포함 전부를 받은 순서대로 1부터 다시 매김 (영구 삭제된 종류는 그대로)
+  app.put("/leave-types/order", async (req) => {
+    const { ids } = parseInput(orderInput, req.body);
+    return transaction(db, () => {
+      saveSortOrder(db, "leave_types", ids, clientIp(req), ctx.now());
+      return listLeaveTypes(db, { includeInactive: true });
     });
   });
 

@@ -119,3 +119,30 @@
 .dept-edit {
   flex: 1;
 }
+
+/* 끌어서 순서 바꾸기 (휴가 종류 표·소속·구분 목록) */
+.table .drag-cell {
+  width: 1%;
+  padding-right: 0;
+}
+.drag-handle {
+  display: inline-flex;
+  padding: 4px;
+  color: var(--text-faint);
+  cursor: grab;
+}
+.drag-handle:hover {
+  color: var(--text-muted);
+}
+.table tr.dragging td,
+.dept-row.dragging {
+  opacity: 0.4;
+}
+.table tr.drop-before td,
+.dept-row.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.table tr.drop-after td,
+.dept-row.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}

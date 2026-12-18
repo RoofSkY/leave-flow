@@ -406,23 +406,6 @@ export function LeaveTypeFormModal({
               </span>
             </div>
           ))}
-
-        <Field
-          label="표시 순서"
-          hint="작은 숫자부터 목록·휴가원 양식에 나옵니다."
-          error={errors.sortOrder}
-          className="sort-order-field"
-        >
-          <TextInput
-            type="number"
-            min={0}
-            max={9999}
-            step={1}
-            value={form.sortOrder}
-            aria-invalid={!!errors.sortOrder || undefined}
-            onChange={(e) => set("sortOrder", Math.floor(Number(e.target.value) || 0))}
-          />
-        </Field>
       </form>
     </Modal>
   );

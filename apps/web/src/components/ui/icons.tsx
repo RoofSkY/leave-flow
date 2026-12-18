@@ -77,6 +77,20 @@ export function CloseIcon({ size = 12 }: { size?: number }) {
   );
 }
 
+/** 끌어서 순서 바꾸기 손잡이 (점 6개) */
+export function GripIcon() {
+  return (
+    <svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden>
+      <circle cx="3" cy="3" r="1.3" />
+      <circle cx="7" cy="3" r="1.3" />
+      <circle cx="3" cy="8" r="1.3" />
+      <circle cx="7" cy="8" r="1.3" />
+      <circle cx="3" cy="13" r="1.3" />
+      <circle cx="7" cy="13" r="1.3" />
+    </svg>
+  );
+}
+
 export function ChevronIcon({ dir, size = 16 }: { dir: "up" | "down" | "right"; size?: number }) {
   return (
     <svg

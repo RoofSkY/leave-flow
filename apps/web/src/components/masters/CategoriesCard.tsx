@@ -4,7 +4,8 @@ import { categoryInput, type Category } from "@leave-flow/shared";
 import { Button, Checkbox, EmptyState, ErrorText, Spinner, TextInput, useConfirm, useToast } from "../ui/index.tsx";
 import { api, errorMessage } from "../../lib/api.ts";
 import { qk, useCategories } from "../../lib/queries.ts";
-import { ChevronIcon } from "../ui/icons.tsx";
+import { GripIcon } from "../ui/icons.tsx";
+import { useDragReorder } from "./dragReorder.ts";
 
 /** 구분 이름 검사 (서버와 같은 규칙) */
 function nameError(name: string): string | null {
@@ -112,17 +113,7 @@ export function CategoriesCard() {
     update.mutate({ ...c, socialServiceAgent: on });
   };
 
-  /** 위·아래로 순서 바꾸기 */
-  const move = (index: number, dir: -1 | 1) => {
-    const a = list[index];
-    const b = list[index + dir];
-    if (!a || !b) return;
-    // 같은 순서 값이면 자리 번호로 다시 매김
-    const orderA = a.sortOrder === b.sortOrder ? index : a.sortOrder;
-    const orderB = a.sortOrder === b.sortOrder ? index + dir : b.sortOrder;
-    update.mutate({ ...a, sortOrder: orderB });
-    update.mutate({ ...b, sortOrder: orderA });
-  };
+  const drag = useDragReorder({ items: list, url: "/api/categories/order", queryKey: qk.categories(), refresh });
 
   const askRemove = async (c: Category) => {
     const ok = await confirm({
@@ -163,9 +154,13 @@ export function CategoriesCard() {
       ) : list.length === 0 ? (
         <EmptyState title="등록된 구분이 없습니다.">위에서 구분을 추가하세요.</EmptyState>
       ) : (
-        <ul className="dept-list">
-          {list.map((c, i) => (
-            <li key={c.id} className="dept-row">
+        <ul className="dept-list" {...drag.listProps}>
+          {list.map((c) => (
+            <li
+              key={c.id}
+              className={["dept-row", drag.rowClass(c.id)].filter(Boolean).join(" ")}
+              {...drag.rowProps(c.id)}
+            >
               {editing?.id === c.id ? (
                 <form
                   className="row dept-edit"
@@ -196,6 +191,9 @@ export function CategoriesCard() {
                 </form>
               ) : (
                 <>
+                  <span {...drag.handleProps(c.id)}>
+                    <GripIcon />
+                  </span>
                   <span className="dept-name">{c.name}</span>
                   <span className="muted dept-count">직원 {c.employeeCount}명</span>
                   <span className="spacer" />
@@ -205,28 +203,6 @@ export function CategoriesCard() {
                     disabled={update.isPending}
                     onChange={(on) => void toggleAgent(c, on)}
                   />
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon
-                    title="위로"
-                    aria-label={`${c.name} 위로`}
-                    disabled={i === 0 || update.isPending}
-                    onClick={() => move(i, -1)}
-                  >
-                    <ChevronIcon dir="up" size={12} />
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon
-                    title="아래로"
-                    aria-label={`${c.name} 아래로`}
-                    disabled={i === list.length - 1 || update.isPending}
-                    onClick={() => move(i, 1)}
-                  >
-                    <ChevronIcon dir="down" size={12} />
-                  </Button>
                   <Button size="sm" onClick={() => setEditing({ id: c.id, name: c.name })}>
                     이름 바꾸기
                   </Button>
