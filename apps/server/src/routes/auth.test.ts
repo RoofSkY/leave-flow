@@ -69,7 +69,7 @@ describe("로그인", () => {
         method: "PUT",
         url: "/api/auth/account",
         headers: { cookie },
-        payload: { loginId: "admin", currentPassword, newPassword },
+        payload: { currentPassword, newPassword },
       });
     expect((await change("admin", "")).json().error).toBe("새 비밀번호를 정하세요.");
     expect((await change("admin", "admin")).json().error).toBe("지금과 다른 비밀번호로 정하세요.");
@@ -229,6 +229,54 @@ describe("계정 추가·계정 설정", () => {
     expect(queryAll(s.db, "SELECT summary, member_name FROM audit_logs WHERE entity = 'member' ORDER BY id")).toEqual([
       { summary: "아이디 변경: hong → gildong (홍길동)", member_name: "hong" },
     ]);
+  });
+
+  it("아이디를 보내지 않으면 아이디는 그대로 (창을 연 사이 관리자가 바꾼 아이디를 되돌리지 않음)", async () => {
+    const s = await setup();
+    const hongMember = insertMember(s.db, { loginId: "hong", employeeId: s.hong, password: "1234" });
+    const cookie = loginCookie(s.db, hongMember);
+    // 본인이 계정 설정 창을 연 사이 관리자가 아이디를 바꿈
+    const renamed = await s.app.inject({
+      method: "PUT",
+      url: `/api/members/${hongMember}/login-id`,
+      payload: { loginId: "gildong" },
+    });
+    expect(renamed.statusCode).toBe(200);
+    const res = await s.app.inject({
+      method: "PUT",
+      url: "/api/auth/account",
+      headers: { cookie },
+      payload: { currentPassword: "1234", newPassword: "5678" },
+    });
+    expect(res.json<AuthState>().me?.loginId).toBe("gildong");
+    expect((await s.login("gildong", "5678")).statusCode).toBe(200);
+  });
+
+  it("계정 설정에서 지금 비밀번호를 5번 틀리면 1분 동안 저장할 수 없음 (그 계정만)", async () => {
+    const s = await setup();
+    const hongMember = insertMember(s.db, { loginId: "hong", employeeId: s.hong, password: "1234" });
+    const cookie = loginCookie(s.db, hongMember);
+    const change = (currentPassword: string) =>
+      s.app.inject({
+        method: "PUT",
+        url: "/api/auth/account",
+        headers: { cookie },
+        payload: { currentPassword, newPassword: "5678" },
+      });
+    for (let i = 0; i < 5; i++) {
+      expect((await change("0000")).json().error).toBe("지금 비밀번호가 맞지 않습니다.");
+    }
+    const locked = await change("1234");
+    expect(locked.statusCode).toBe(429);
+    expect(locked.json().error).toBe("5번 틀려서 1분 동안 입력할 수 없습니다. 잠시 후 다시 시도하세요.");
+    // 비밀번호는 그대로, 다른 계정은 막지 않음
+    expect((await s.login("hong", "1234")).statusCode).toBe(200);
+    const adminChange = await s.app.inject({
+      method: "PUT",
+      url: "/api/auth/account",
+      payload: { currentPassword: "admin", newPassword: "abcd" },
+    });
+    expect(adminChange.statusCode).toBe(200);
   });
 
   it("admin 계정도 아이디를 바꿀 수 있고, 아이디 admin 은 admin 계정만 씀", async () => {

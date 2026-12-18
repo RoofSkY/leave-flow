@@ -550,9 +550,12 @@ export const loginInput = z.object({
 });
 export type LoginInput = z.infer<typeof loginInput>;
 
-/** 본인 계정 설정: 지금 비밀번호를 확인하고 아이디·비밀번호를 바꿈 (newPassword "" = 그대로) */
+/**
+ * 본인 계정 설정: 지금 비밀번호를 확인하고 아이디·비밀번호를 바꿈.
+ * loginId 는 바꿀 때만 (없으면 그대로: 창을 연 사이 관리자가 바꾼 아이디를 예전 값으로 되돌리지 않게), newPassword "" = 그대로
+ */
 export const accountChangeInput = z.object({
-  loginId: loginIdSchema,
+  loginId: loginIdSchema.optional(),
   currentPassword: z.string({ error: "지금 비밀번호를 입력하세요." }).min(1, "지금 비밀번호를 입력하세요."),
   newPassword: z
     .string()

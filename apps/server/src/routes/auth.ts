@@ -59,20 +59,25 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
   });
 
   // 본인 계정 설정: 지금 비밀번호를 확인하고 아이디·비밀번호를 바꿈 (비밀번호를 바꿔야 하는 계정도).
+  // 지금 비밀번호를 5번 틀리면 1분 동안 막음 (계정 기준: 로그인해 둔 채 비운 자리에서 맞혀 보지 못하게).
   // 비밀번호를 바꾸면 다른 PC에서 로그인한 것은 끊음
   app.put("/auth/account", async (req) => {
     const me = meOf(req);
+    const key = `account:${me.id}`;
+    if (limiter.locked(key)) throw new ApiError(429, LOCKED_MESSAGE);
     const input = parseInput(accountChangeInput, req.body);
     const hash = input.newPassword ? hashPassword(input.newPassword) : null;
     return transaction(db, () => {
       const row = queryOne<{ password_hash: string }>(db, "SELECT password_hash FROM members WHERE id = ?", [me.id]);
       if (!row || !verifyPassword(input.currentPassword, row.password_hash)) {
+        limiter.fail(key);
         throw badRequest("지금 비밀번호가 맞지 않습니다.");
       }
+      limiter.reset(key);
       if (me.mustChangePassword && !hash) throw badRequest("새 비밀번호를 정하세요.");
       if (hash && input.newPassword === input.currentPassword) throw badRequest("지금과 다른 비밀번호로 정하세요.");
       const now = ctx.now();
-      if (input.loginId !== me.loginId) {
+      if (input.loginId !== undefined && input.loginId !== me.loginId) {
         assertLoginIdAvailable(db, input.loginId, me);
         execute(db, "UPDATE members SET login_id = ?, updated_at = ? WHERE id = ?", [input.loginId, now, me.id]);
         writeAudit(

@@ -30,7 +30,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
   const { me } = state.data;
   if (!me) return <LoginPage />;
-  if (me.mustChangePassword) return <ForcedPasswordPage loginId={me.loginId} />;
+  if (me.mustChangePassword) return <ForcedPasswordPage />;
   return <MeContext.Provider value={me}>{children}</MeContext.Provider>;
 }
 
@@ -155,7 +155,7 @@ function LoginPage() {
 }
 
 /** 처음 로그인한 계정(admin, 관리자가 추가한 계정), 비밀번호를 초기화한 계정: 새 비밀번호를 정해야 화면이 열림 */
-function ForcedPasswordPage({ loginId }: { loginId: string }) {
+function ForcedPasswordPage() {
   const qc = useQueryClient();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -169,9 +169,10 @@ function ForcedPasswordPage({ loginId }: { loginId: string }) {
       return;
     }
     void run(e, async () => {
+      // 아이디는 보내지 않음 (그대로)
       qc.setQueryData(
         AUTH_KEY,
-        await api.put<AuthState>("/api/auth/account", { loginId, currentPassword: current, newPassword: next }),
+        await api.put<AuthState>("/api/auth/account", { currentPassword: current, newPassword: next }),
       );
     });
   };
@@ -212,7 +213,9 @@ export function AccountModal({ onClose }: { onClose: () => void }) {
   const me = useMe();
   const qc = useQueryClient();
   const toast = useToast();
-  const [loginId, setLoginId] = useState(me.loginId);
+  // 창을 열 때의 아이디. 고치지 않았으면 아이디는 보내지 않음 (창을 연 사이 관리자가 바꾼 아이디를 예전 값으로 되돌리지 않게)
+  const [openedLoginId] = useState(me.loginId);
+  const [loginId, setLoginId] = useState(openedLoginId);
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirmNext, setConfirmNext] = useState("");
@@ -220,7 +223,8 @@ export function AccountModal({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState("");
 
   const save = async () => {
-    if (loginId.trim() === me.loginId && !next) {
+    const idChanged = loginId.trim() !== openedLoginId;
+    if (!idChanged && !next) {
       setError("바꿀 아이디나 새 비밀번호를 입력하세요.");
       return;
     }
@@ -233,7 +237,11 @@ export function AccountModal({ onClose }: { onClose: () => void }) {
     try {
       qc.setQueryData(
         AUTH_KEY,
-        await api.put<AuthState>("/api/auth/account", { loginId, currentPassword: current, newPassword: next }),
+        await api.put<AuthState>("/api/auth/account", {
+          loginId: idChanged ? loginId : undefined,
+          currentPassword: current,
+          newPassword: next,
+        }),
       );
       toast("계정 설정을 저장했습니다.");
       onClose();
