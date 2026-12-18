@@ -62,6 +62,19 @@
   color: var(--text);
 }
 
+/* 상단 오른쪽: 이름 · 비밀번호 변경 · 로그아웃 */
+.topbar-user {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.topbar-name {
+  margin-right: 6px;
+  font-weight: 600;
+}
+
 .app-main {
   flex: 1;
   min-height: 0;

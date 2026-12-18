@@ -1,7 +1,15 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link, NavLink, Outlet } from "react-router";
+import { AccountModal } from "../components/auth/AuthPages.tsx";
+import { Button, EmptyState } from "../components/ui/index.tsx";
+import { logout, useMe } from "../lib/auth.tsx";
 import "./layout.css";
 
 export function AppLayout() {
+  const me = useMe();
+  const qc = useQueryClient();
+  const [editingAccount, setEditingAccount] = useState(false);
   return (
     <div className="app">
       <header className="topbar">
@@ -22,11 +30,23 @@ export function AppLayout() {
           <NavLink to="/overtime" className="nav-link">
             시간외근무
           </NavLink>
-          <NavLink to="/admin" className="nav-link">
-            관리
-          </NavLink>
+          {me.isAdmin && (
+            <NavLink to="/admin" className="nav-link">
+              관리
+            </NavLink>
+          )}
         </nav>
+        <div className="topbar-user">
+          <span className="topbar-name">{me.name}</span>
+          <Button variant="ghost" size="sm" onClick={() => setEditingAccount(true)}>
+            계정 설정
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => void logout(qc)}>
+            로그아웃
+          </Button>
+        </div>
       </header>
+      {editingAccount && <AccountModal onClose={() => setEditingAccount(false)} />}
       <main className="app-main">
         <Outlet />
       </main>
@@ -55,11 +75,22 @@ const ADMIN_MENU: { group: string; items: { to: string; label: string }[] }[] = 
   },
   {
     group: "시스템",
-    items: [{ to: "/admin/system", label: "백업·업데이트" }],
+    items: [
+      { to: "/admin/members", label: "회원" },
+      { to: "/admin/system", label: "백업·업데이트" },
+    ],
   },
 ];
 
 export function AdminLayout() {
+  const me = useMe();
+  if (!me.isAdmin) {
+    return (
+      <div className="page">
+        <EmptyState title="관리자만 볼 수 있습니다." />
+      </div>
+    );
+  }
   return (
     <div className="admin">
       <nav className="admin-nav" aria-label="관리 메뉴">

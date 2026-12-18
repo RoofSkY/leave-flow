@@ -2,11 +2,12 @@
 import { mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, InjectOptions } from "fastify";
 import { buildApp } from "./app.ts";
 import type { Config } from "./config.ts";
 import type { AppContext } from "./context.ts";
 import { execute, openDatabase, queryOne, type Db } from "./db/index.ts";
+import { SESSION_COOKIE, createSession, hashPassword } from "./services/auth.ts";
 
 export const TEST_TODAY = "2026-10-19";
 
@@ -40,7 +41,11 @@ export interface TestApp {
   exitCodes: number[];
 }
 
-export async function createTestApp(opts: { config?: Partial<Config> } = {}): Promise<TestApp> {
+/**
+ * 테스트 앱. 기본으로 admin(관리자, 비밀번호 변경 끝낸 상태)으로 로그인한 쿠키를 모든 app.inject 에 붙임
+ * (요청에 cookie 헤더를 주면 그것을 씀). login: false 면 로그인하지 않음
+ */
+export async function createTestApp(opts: { config?: Partial<Config>; login?: boolean } = {}): Promise<TestApp> {
   const config = testConfig(opts.config);
   const db = openDatabase(config.dbPath);
   let today = TEST_TODAY;
@@ -53,7 +58,38 @@ export async function createTestApp(opts: { config?: Partial<Config> } = {}): Pr
   };
   const exitCodes: number[] = [];
   const app = await buildApp(ctx, { requestExit: (code) => exitCodes.push(code) });
+  if (opts.login !== false) {
+    execute(db, "UPDATE members SET must_change_password = 0 WHERE is_super = 1");
+    const cookie = loginCookie(db, adminMemberId(db));
+    const inject = app.inject.bind(app) as (o: InjectOptions) => ReturnType<FastifyInstance["inject"]>;
+    app.inject = ((o: InjectOptions) => inject({ ...o, headers: { cookie, ...o.headers } })) as FastifyInstance["inject"];
+  }
   return { app, db, ctx, setToday: (d) => (today = d), exitCodes };
+}
+
+/** 처음부터 있는 admin 계정 번호 */
+export function adminMemberId(db: Db): number {
+  return Number(queryOne<{ id: number }>(db, "SELECT id FROM members WHERE is_super = 1")!.id);
+}
+
+/** 그 계정으로 로그인한 쿠키 헤더 값 (세션을 바로 만듦. 테스트에서 날짜를 바꿔도 끊기지 않게 만료일을 멀리) */
+export function loginCookie(db: Db, memberId: number): string {
+  const token = createSession(db, memberId, STAMP, true);
+  execute(db, "UPDATE sessions SET expires_at = '9999-12-31 23:59:59' WHERE member_id = ?", [memberId]);
+  return `${SESSION_COOKIE}=${token}`;
+}
+
+/** 계정 직접 추가 (기본: 일반). password 를 주면 그 비밀번호로 로그인 가능 */
+export function insertMember(
+  db: Db,
+  m: { loginId: string; employeeId?: number | null; isAdmin?: boolean; password?: string },
+): number {
+  return execute(
+    db,
+    `INSERT INTO members (login_id, password_hash, employee_id, is_admin, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [m.loginId, m.password === undefined ? "none" : hashPassword(m.password), m.employeeId ?? null, m.isAdmin ? 1 : 0, STAMP, STAMP],
+  ).lastInsertRowid;
 }
 
 /** 지금 저장된 수정 일시 (수정 저장에 baseUpdatedAt 으로 보냄). 없으면 "" */

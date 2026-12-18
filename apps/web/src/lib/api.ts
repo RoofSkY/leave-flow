@@ -11,6 +11,9 @@ export class ApiRequestError extends Error {
   }
 }
 
+/** API 가 401(로그인 필요)을 돌려주면 window 에 보내는 이벤트 */
+export const UNAUTHORIZED_EVENT = "lf-unauthorized";
+
 async function send(method: string, url: string, body?: unknown): Promise<Response> {
   let res: Response;
   try {
@@ -26,6 +29,8 @@ async function send(method: string, url: string, body?: unknown): Promise<Respon
     throw new ApiRequestError(0, "서버에 연결할 수 없습니다. 서버 PC가 켜져 있는지 확인하세요.");
   }
   if (!res.ok) {
+    // 로그인이 끊김(만료·로그아웃·계정 삭제 등) → 로그인 화면으로 (lib/auth.tsx)
+    if (res.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     let message = `요청을 처리하지 못했습니다. (${res.status})`;
     let details: unknown;
     try {

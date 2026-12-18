@@ -350,6 +350,7 @@ export function auditFromRow(r: Row): AuditLog {
     id: toNum(r.id),
     at: String(r.at),
     ip: String(r.ip),
+    memberName: String(r.member_name ?? ""),
     entity: String(r.entity) as AuditLog["entity"],
     entityId: toNullableNum(r.entity_id),
     employeeId: toNullableNum(r.employee_id),

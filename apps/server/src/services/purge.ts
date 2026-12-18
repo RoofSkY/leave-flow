@@ -109,6 +109,8 @@ export async function deleteEmployee(ctx: AppContext, ip: string, id: number, co
       execute(db, "DELETE FROM leave_grants WHERE employee_id = ?", [id]);
       execute(db, "DELETE FROM opening_balances WHERE employee_id = ?", [id]);
     }
+    // 그 직원의 계정도 지움
+    execute(db, "DELETE FROM members WHERE employee_id = ?", [id]);
     const targetRows = count(db, "SELECT COUNT(*) AS n FROM leave_type_employees WHERE employee_id = ?", id);
     const keepRow = check.leaveRequests + check.overtimeRequests + targetRows > 0;
     const now = ctx.now();

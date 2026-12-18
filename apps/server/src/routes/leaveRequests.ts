@@ -15,6 +15,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import type { AppContext } from "../context.ts";
 import { execute, queryAll, transaction } from "../db/index.ts";
+import { assertOwnLeave } from "../lib/access.ts";
 import { badRequest, conflict, notFound } from "../lib/errors.ts";
 import { clientIp, dateQuery, parseId, parseInput, queryInt, queryStr } from "../lib/http.ts";
 import { writeAudit } from "../services/audit.ts";
@@ -147,6 +148,7 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
 
   app.post("/leave-requests", async (req, reply) => {
     const input = parseInput(leaveRequestInput, req.body);
+    assertOwnLeave(req, input.employeeId);
     const employee = findEmployee(input.employeeId);
     if (!employee.active) throw badRequest("비활성 직원은 휴가원을 작성할 수 없습니다.");
     const schedule = scheduleOf(employee);
@@ -200,6 +202,7 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
 
   app.put("/leave-requests/:id", async (req) => {
     const before = findRequest(req.params);
+    assertOwnLeave(req, before.employeeId);
     const input = parseInput(leaveRequestInput, req.body);
     const { baseUpdatedAt } = parseInput(editBaseInput, req.body);
     assertEmployeeKept(before);
@@ -279,6 +282,7 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
 
   app.post("/leave-requests/:id/cancel", async (req) => {
     const before = findRequest(req.params);
+    assertOwnLeave(req, before.employeeId);
     assertEmployeeKept(before);
     if (before.status === "cancelled") throw conflict("이미 취소된 휴가원입니다.");
     return transaction(db, (): LeaveSaveResult => {
@@ -311,6 +315,7 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
   // 그사이 같은 기간에 다른 휴가를 신청했으면 복구하지 않음 (겹친 시간이 두 번 차감되지 않게)
   app.post("/leave-requests/:id/restore", async (req) => {
     const before = findRequest(req.params);
+    assertOwnLeave(req, before.employeeId);
     assertEmployeeKept(before);
     if (before.status === "active") throw conflict("취소되지 않은 휴가원입니다.");
     const clash = overlappingLeaves(db, before.employeeId, before.items, before.id)[0];
@@ -371,6 +376,7 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
   // 제출일만 수정 (항목·근무 일정·사용 시간은 그대로). 잔여 기준일·낸 순서가 바뀌므로 출력했으면 다시 출력 필요
   app.put("/leave-requests/:id/applied-on", async (req) => {
     const before = findRequest(req.params);
+    assertOwnLeave(req, before.employeeId);
     const { appliedOn } = parseInput(leaveAppliedOnInput, req.body);
     const { baseUpdatedAt } = parseInput(editBaseInput, req.body);
     // 영구 삭제된 직원의 휴가원도 제출일만은 고칠 수 있음 (기존 휴가원의 제출일을 손으로 바로잡을 수 있게)
@@ -418,6 +424,7 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
   // 출력: 출력 기록 + 양식의 숫자 저장(출력 뒤 바뀌면 알리려고) + 변경 이력
   app.post("/leave-requests/:id/print", async (req) => {
     const r = printable(req.params);
+    assertOwnLeave(req, r.employeeId);
     return transaction(db, () => {
       const now = ctx.now();
       recordPrint(db, "leave", r.id, now);

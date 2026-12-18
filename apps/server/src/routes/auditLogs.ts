@@ -2,7 +2,8 @@ import type { FastifyInstance } from "fastify";
 import { addDays, type AuditAction, type AuditEntity, type AuditLogPage } from "@leave-flow/shared";
 import type { AppContext } from "../context.ts";
 import { queryAll, queryOne, type Params } from "../db/index.ts";
-import { badRequest } from "../lib/errors.ts";
+import { meOf } from "../lib/access.ts";
+import { ApiError, badRequest } from "../lib/errors.ts";
 import { dateQuery, queryInt, queryStr } from "../lib/http.ts";
 import { auditFromRow } from "../services/queries.ts";
 
@@ -22,6 +23,7 @@ const ENTITIES: Record<AuditEntity, true> = {
   category: true,
   settings: true,
   system: true,
+  member: true,
 };
 const ACTIONS: Record<AuditAction, true> = {
   create: true,
@@ -51,6 +53,9 @@ export function registerAuditLogRoutes(app: FastifyInstance, ctx: AppContext): v
     const employeeId = queryInt(req.query, "employeeId");
     if (entity !== undefined && !Object.hasOwn(ENTITIES, entity)) throw badRequest("대상 종류 값이 올바르지 않습니다.");
     if (entityId !== undefined && entity === undefined) throw badRequest("entityId는 entity와 함께 주세요.");
+    // 일반 계정은 휴가원·시간외근무 신청서 하나의 기록(상세 창)만
+    const oneDoc = entityId !== undefined && (entity === "leave_request" || entity === "overtime_request");
+    if (!oneDoc && !meOf(req).isAdmin) throw new ApiError(403, "관리자만 할 수 있습니다.");
     if (action !== undefined && !Object.hasOwn(ACTIONS, action)) throw badRequest("작업 종류 값이 올바르지 않습니다.");
     const page = Math.max(1, queryInt(req.query, "page") ?? 1);
     const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, queryInt(req.query, "pageSize") ?? DEFAULT_PAGE_SIZE));

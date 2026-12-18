@@ -6,10 +6,11 @@
 
 - 모든 API는 `/api` 아래 JSON입니다. 날짜 `YYYY-MM-DD`, 일시 `YYYY-MM-DDTHH:MM`, 기록 일시 `YYYY-MM-DD HH:MM:SS` (모두 로컬 시각, 2000~2100년).
 - 시간 양은 모두 **분** 단위 정수입니다. 1일 = 그 직원의 하루 근무시간 (`dayMinutesOf`, 점심 제외).
-- 오류는 `{ "error": "화면에 그대로 보여 줄 한국어 메시지" }`입니다. 400 입력 오류, 404 없음, 409 상태상 불가(취소된 문서 수정 등).
+- 오류는 `{ "error": "화면에 그대로 보여 줄 한국어 메시지" }`입니다. 400 입력 오류, 401 로그인 필요, 403 권한 없음, 404 없음, 409 상태상 불가(취소된 문서 수정 등), 429 5번 틀려 1분 잠김.
 - 생성은 201, 삭제는 204입니다 (공휴일 삭제는 재계산 결과와 함께 200).
 - 휴가원·시간외근무 신청서 수정(PUT)은 수정 창을 열 때의 `updatedAt`을 `baseUpdatedAt`으로 보냅니다. 그 사이 다른 사람이 저장했으면 409, 없으면 400.
-- 로그인이 없으므로 `app.ts`의 `checkApiRequest`가 요청을 먼저 검사합니다.
+- **로그인**: 세션 쿠키 `lf_session`(HttpOnly). API마다 공개·로그인·관리자 중 무엇이 필요한지 `lib/access.ts`의 표에 적고, 표에 없는 API를 만들면 서버가 시작하지 않습니다. 비밀번호를 바꿔야 하는 계정은 `GET /api/auth/state`·`PUT /api/auth/account`·`POST /api/auth/logout`만 됩니다 (그 밖은 403). 일반 계정은 휴가원 작성·수정·취소·복구·제출일 수정·출력이 본인 것만(403), 변경 이력은 휴가원·시간외근무 신청서 하나의 기록(`entity`+`entityId`)만 봅니다. 변경 이력에는 작업한 계정(`memberName`)이 남습니다.
+- `app.ts`의 `checkApiRequest`가 요청을 먼저 검사합니다.
   - Host가 IP 주소·`localhost`·이 PC 이름·`allowedHosts`가 아니면 403
   - GET 외 요청의 `Origin`이 Host와 다르면 403
   - POST·PUT·PATCH 본문은 JSON만 받음 (415). 백업 파일 올리기만 `application/octet-stream`
@@ -21,6 +22,8 @@
 | 영역              | 경로                                                                                                                                                                                                              |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 상태              | `GET /api/health` → `{ ok, version }`                                                                                                                                                                             |
+| 로그인            | `GET /api/auth/state` → `AuthState`, `POST /api/auth/login` (`{ loginId, password, remember }`), `POST /api/auth/logout`, `PUT /api/auth/account` (`{ loginId, currentPassword, newPassword }`, 본인 아이디·비밀번호. `newPassword` `""` = 그대로) |
+| 회원 (관리자)     | `GET /api/members` → `Member[]`, `POST /api/members` (`{ employeeId, loginId, password }`, 임시 비밀번호), `PUT …/:id/login-id` (`{ loginId }`), `POST …/:id/reset-password` (`{ password }`), `POST …/:id/delete`, `PUT …/:id/admin` (`{ isAdmin }`, admin 계정만) |
 | 직원              | `GET /api/employees?includeInactive&includeDeleted`, `POST /api/employees`, `PUT /api/employees/:id`, `POST …/:id/deactivate`·`/activate`, `GET …/:id/delete-check`, `POST …/:id/delete` (`{ confirmName }`)    |
 | 휴가 종류         | `GET /api/leave-types?includeInactive`, `POST`, `PUT …/:id`, `PUT …/order` (`{ ids }`), `POST …/:id/deactivate`·`/activate`, `GET …/:id/delete-check`, `POST …/:id/delete`                                     |
 | 부여 내역         | `GET /api/grants?from&to`, `POST /api/grants/bulk` (직원 여러 명 × 종류 여러 개), `PUT …/:id`, `DELETE …/:id`                                                                                          |

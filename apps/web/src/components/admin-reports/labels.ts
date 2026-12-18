@@ -12,6 +12,7 @@ export const ENTITY_LABELS: Record<AuditEntity, string> = {
   category: "구분",
   settings: "설정",
   system: "시스템",
+  member: "회원",
 };
 
 export const ACTION_LABELS: Record<AuditAction, string> = {

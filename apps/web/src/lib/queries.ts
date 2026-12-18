@@ -37,6 +37,7 @@ export const qk = {
   usage: (year: number) => ["usage", year] as const,
   auditLogs: (params: object = {}) => ["audit-logs", params] as const,
   system: () => ["system"] as const,
+  members: () => ["members"] as const,
   backups: () => ["backups"] as const,
 };
 

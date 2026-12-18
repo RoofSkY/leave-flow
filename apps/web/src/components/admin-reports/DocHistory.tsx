@@ -13,7 +13,7 @@ const PAGE_SIZE = 200;
 
 /**
  * 문서 하나(휴가원 등)의 변경 이력. 접어 두고 "기록 n건"을 누르면 최근순 목록, 줄을 누르면 변경 전·후 값.
- * 로그인이 없으므로 일시·접속 PC의 IP 가 누가 고쳤는지 알 수 있는 단서
+ * 계정·접속 PC의 IP 로 누가 고쳤는지 알 수 있음
  */
 export function DocHistory({ entity, entityId }: { entity: AuditEntity; entityId: number }) {
   const [open, setOpen] = useState(false);
@@ -37,7 +37,7 @@ export function DocHistory({ entity, entityId }: { entity: AuditEntity; entityId
           ▸
         </span>
         기록 {total === undefined ? "" : `${total.toLocaleString("ko-KR")}건`}
-        <span className="faint">작성·수정·출력·취소 일시와 접속 PC</span>
+        <span className="faint">작성·수정·출력·취소 일시와 계정·접속 PC</span>
       </button>
       {open &&
         (logs.isPending ? (
@@ -62,7 +62,10 @@ export function DocHistory({ entity, entityId }: { entity: AuditEntity; entityId
                     <span className="num nowrap">{formatTimestamp(log.at)}</span>
                     <Badge tone={actionTone(log.action)}>{ACTION_LABELS[log.action] ?? log.action}</Badge>
                     <span className="doc-history-summary">{log.summary}</span>
-                    <span className="mono faint nowrap">{log.ip || "-"}</span>
+                    <span className="mono faint nowrap">
+                      {log.memberName ? `${log.memberName} · ` : ""}
+                      {log.ip || "-"}
+                    </span>
                   </button>
                   {rowOpen && <AuditDiff before={log.before} after={log.after} />}
                 </li>

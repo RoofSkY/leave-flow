@@ -13,6 +13,7 @@ import { DocHistory } from "../admin-reports/DocHistory.tsx";
 import { DateInput } from "../form/index.tsx";
 import { Badge, Button, ColorDot, ErrorText, Modal, Spinner, useConfirm, useToast } from "../ui/index.tsx";
 import { api, errorMessage } from "../../lib/api.ts";
+import { canManageLeaveOf, useMe } from "../../lib/auth.tsx";
 import { formatDateKo, formatRangeKo, formatTimestamp } from "../../lib/format.ts";
 import { invalidateLeaveData, qk } from "../../lib/queries.ts";
 import { requestPeriods, useLeaveRequest } from "./leaveQueries.ts";
@@ -23,7 +24,7 @@ function periodsText(r: LeaveRequest): string {
   return requestPeriods(r).map((p) => `${p.typeName} ${formatRangeKo(p.startAt, p.endAt)}`).join("\n");
 }
 
-/** 휴가원 상세: 수정 / 취소 / 복구 / 출력 / 영구 삭제(취소된 휴가원) */
+/** 휴가원 상세: 수정 / 취소 / 복구 / 출력 / 영구 삭제(취소된 휴가원). 일반 계정은 다른 직원의 휴가원은 보기만 */
 export function LeaveDetailModal({
   requestId,
   onClose,
@@ -41,6 +42,9 @@ export function LeaveDetailModal({
   const confirm = useConfirm();
   const toast = useToast();
   const navigate = useNavigate();
+  const me = useMe();
+  // 일반 계정은 본인 휴가원만 수정·취소·복구·출력·제출일 수정, 영구 삭제는 관리자만 (서버와 같은 규칙)
+  const canManage = r !== undefined && canManageLeaveOf(me, r.employeeId);
 
   const run = async (path: "cancel" | "restore", done: string) => {
     setBusy(true);
@@ -122,14 +126,15 @@ ${periodsText(req)}
       setBusy(false);
     }
   };
-  const purgeButton = (req: LeaveRequest) => (
-    <Button variant="ghost" className="lf-danger-text" onClick={() => purge(req)} disabled={busy}>
-      영구 삭제
-    </Button>
-  );
+  const purgeButton = (req: LeaveRequest) =>
+    me.isAdmin && (
+      <Button variant="ghost" className="lf-danger-text" onClick={() => purge(req)} disabled={busy}>
+        영구 삭제
+      </Button>
+    );
 
   // 영구 삭제된 직원의 휴가원은 보기·출력·제출일 수정·영구 삭제만, 삭제된 종류가 든 휴가원은 수정만 막음 (서버와 같은 규칙)
-  const footer = r ? (
+  const footer = r && canManage ? (
     r.employeeDeleted ? (
       <>
         {purgeButton(r)}
@@ -209,15 +214,17 @@ ${periodsText(req)}
               {appliedOn === null ? (
                 <span className="row">
                   {formatDateKo(r.appliedOn, true)}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setAppliedOn(r.appliedOn)}
-                    disabled={busy}
-                    title="휴가현황(잔여)은 제출일 기준으로 계산합니다. 항목·근무 일정은 바뀌지 않습니다."
-                  >
-                    수정
-                  </Button>
+                  {canManage && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setAppliedOn(r.appliedOn)}
+                      disabled={busy}
+                      title="휴가현황(잔여)은 제출일 기준으로 계산합니다. 항목·근무 일정은 바뀌지 않습니다."
+                    >
+                      수정
+                    </Button>
+                  )}
                 </span>
               ) : (
                 <span className="row">

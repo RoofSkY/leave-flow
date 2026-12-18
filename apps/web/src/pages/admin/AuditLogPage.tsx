@@ -108,6 +108,7 @@ export function AuditLogPage() {
               <thead>
                 <tr>
                   <th>일시</th>
+                  <th>계정</th>
                   <th>IP</th>
                   <th>대상</th>
                   <th>작업</th>
@@ -132,6 +133,7 @@ export function AuditLogPage() {
                         }}
                       >
                         <td className="nowrap num">{formatTimestamp(log.at)}</td>
+                        <td className="nowrap mono">{log.memberName || "-"}</td>
                         <td className="nowrap mono muted">{log.ip || "-"}</td>
                         <td className="nowrap">
                           {ENTITY_LABELS[log.entity] ?? log.entity}
@@ -144,7 +146,7 @@ export function AuditLogPage() {
                       </tr>
                       {open && (
                         <tr className="audit-detail">
-                          <td colSpan={5}>
+                          <td colSpan={6}>
                             <AuditDiff before={log.before} after={log.after} />
                           </td>
                         </tr>

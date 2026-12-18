@@ -3,10 +3,11 @@
 // 기록용 일시(created_at 등)는 로컬 "YYYY-MM-DD HH:MM:SS".
 // 처음 설치 시 모든 테이블은 비어 있다 (휴가 종류·공휴일도 미리 넣지 않음).
 
-import { localToday } from "@leave-flow/shared";
+import { localTimestamp, localToday } from "@leave-flow/shared";
+import { SUPER_LOGIN_ID, initialAdminHash } from "../services/auth.ts";
 import { buildPrintData, savePrintFigures } from "../services/leaveRequests.ts";
 import { getLeaveRequests } from "../services/queries.ts";
-import { queryAll, type Db } from "./index.ts";
+import { execute, queryAll, type Db } from "./index.ts";
 
 interface Migration {
   version: number;
@@ -366,5 +367,68 @@ ALTER TABLE leave_requests ADD COLUMN print_snapshot TEXT;
       ).map((r) => Number(r.id));
       for (const r of getLeaveRequests(db, printed)) savePrintFigures(db, buildPrintData(db, r, localToday()));
     },
+  },
+  {
+    version: 12,
+    name: "members_login",
+    sql: `
+-- 계정 (가입 신청 포함). admin 은 직원과 연결되지 않음. 한 직원에 계정·가입 신청은 하나
+CREATE TABLE members (
+  id                   INTEGER PRIMARY KEY,
+  login_id             TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+  password_hash        TEXT    NOT NULL,
+  employee_id          INTEGER UNIQUE REFERENCES employees (id),
+  is_admin             INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1)),
+  status               TEXT    NOT NULL CHECK (status IN ('pending', 'active')),
+  must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0, 1)),
+  signup_contact       TEXT    NOT NULL DEFAULT '',   -- 가입 신청 때 입력한 비상연락처
+  created_at           TEXT    NOT NULL,
+  updated_at           TEXT    NOT NULL
+);
+
+-- 로그인 세션 (토큰은 SHA-256 으로만 저장)
+CREATE TABLE sessions (
+  token_hash TEXT    PRIMARY KEY,
+  member_id  INTEGER NOT NULL REFERENCES members (id) ON DELETE CASCADE,
+  expires_at TEXT    NOT NULL,
+  created_at TEXT    NOT NULL
+);
+CREATE INDEX sessions_member ON sessions (member_id);
+
+-- 변경 이력에 작업한 계정 (자동 작업·예전 기록은 비어 있음)
+ALTER TABLE audit_logs ADD COLUMN member_id INTEGER;
+ALTER TABLE audit_logs ADD COLUMN member_name TEXT NOT NULL DEFAULT '';
+`,
+    // 처음 계정 admin (비밀번호 admin, 처음 로그인하면 바꿔야 함)
+    run: (db) => {
+      const now = localTimestamp();
+      execute(
+        db,
+        `INSERT INTO members (login_id, password_hash, is_admin, status, must_change_password, created_at, updated_at)
+         VALUES (?, ?, 1, 'active', 1, ?, ?)`,
+        [SUPER_LOGIN_ID, initialAdminHash(), now, now],
+      );
+    },
+  },
+  {
+    version: 13,
+    name: "members_by_admin",
+    sql: `
+-- 회원가입을 없애고 관리자가 계정을 추가함: 가입 신청(수락 전)은 지우고 가입 관련 열을 뺌
+DELETE FROM members WHERE status = 'pending';
+ALTER TABLE members DROP COLUMN status;
+ALTER TABLE members DROP COLUMN signup_contact;
+
+-- admin 계정도 아이디를 바꿀 수 있어 따로 표시 (아이디 admin 은 이 계정만 씀)
+ALTER TABLE members ADD COLUMN is_super INTEGER NOT NULL DEFAULT 0 CHECK (is_super IN (0, 1));
+UPDATE members SET is_super = 1 WHERE login_id = 'admin';
+
+-- 접속 코드 없앰
+DELETE FROM settings WHERE key IN ('auth.accessCode', 'auth.secret');
+
+-- 가입 수락·거절 기록은 계정 추가·삭제로
+UPDATE audit_logs SET action = 'create' WHERE entity = 'member' AND action = 'approve';
+UPDATE audit_logs SET action = 'delete' WHERE entity = 'member' AND action = 'reject';
+`,
   },
 ];

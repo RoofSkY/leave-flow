@@ -1,5 +1,6 @@
 import { Suspense, lazy, type ComponentType } from "react";
 import { Navigate, Route, Routes } from "react-router";
+import { AuthGate } from "./components/auth/AuthPages.tsx";
 import { AdminLayout, AppLayout } from "./layout/AppLayout.tsx";
 import { CalendarPage } from "./pages/CalendarPage.tsx";
 import { LeaveListPage } from "./pages/LeaveListPage.tsx";
@@ -16,6 +17,7 @@ const EmployeesPage = lazyPage(() => import("./pages/admin/EmployeesPage.tsx"), 
 const GrantsPage = lazyPage(() => import("./pages/admin/GrantsPage.tsx"), "GrantsPage");
 const HolidaysPage = lazyPage(() => import("./pages/admin/HolidaysPage.tsx"), "HolidaysPage");
 const LeaveTypesPage = lazyPage(() => import("./pages/admin/LeaveTypesPage.tsx"), "LeaveTypesPage");
+const MembersPage = lazyPage(() => import("./pages/admin/MembersPage.tsx"), "MembersPage");
 const OpeningBalancesPage = lazyPage(() => import("./pages/admin/OpeningBalancesPage.tsx"), "OpeningBalancesPage");
 const SettingsPage = lazyPage(() => import("./pages/admin/SettingsPage.tsx"), "SettingsPage");
 const SystemPage = lazyPage(() => import("./pages/admin/SystemPage.tsx"), "SystemPage");
@@ -36,39 +38,43 @@ function Lazy({ page: Page }: { page: ComponentType }) {
 
 export function App() {
   return (
-    <Routes>
-      {/* 출력 화면은 메뉴 없이 A4 양식만 */}
-      <Route path="/print/leave/:id" element={<Lazy page={LeavePrintPage} />} />
-      <Route path="/print/overtime/:id" element={<Lazy page={OvertimePrintPage} />} />
+    // 로그인해야 모든 화면(출력 화면 포함)이 보임
+    <AuthGate>
+      <Routes>
+        {/* 출력 화면은 메뉴 없이 A4 양식만 */}
+        <Route path="/print/leave/:id" element={<Lazy page={LeavePrintPage} />} />
+        <Route path="/print/overtime/:id" element={<Lazy page={OvertimePrintPage} />} />
 
-      <Route element={<AppLayout />}>
-        <Route index element={<Navigate to="/calendar" replace />} />
-        <Route path="/calendar" element={<CalendarPage />} />
-        <Route path="/leave-requests" element={<LeaveListPage />} />
-        <Route path="/balances" element={<BalancesPage />} />
-        <Route path="/balances/:employeeId" element={<Lazy page={EmployeeLedgerPage} />} />
-        <Route path="/overtime" element={<Lazy page={OvertimePage} />} />
-        <Route path="/admin" element={<AdminLayout />}>
-          <Route index element={<Navigate to="/admin/employees" replace />} />
-          <Route path="employees" element={<Lazy page={EmployeesPage} />} />
-          <Route path="leave-types" element={<Lazy page={LeaveTypesPage} />} />
-          <Route path="grants" element={<Lazy page={GrantsPage} />} />
-          <Route path="opening-balances" element={<Lazy page={OpeningBalancesPage} />} />
-          <Route path="holidays" element={<Lazy page={HolidaysPage} />} />
-          <Route path="settings" element={<Lazy page={SettingsPage} />} />
-          <Route path="usage" element={<Lazy page={UsagePage} />} />
-          <Route path="audit-logs" element={<Lazy page={AuditLogPage} />} />
-          <Route path="system" element={<Lazy page={SystemPage} />} />
+        <Route element={<AppLayout />}>
+          <Route index element={<Navigate to="/calendar" replace />} />
+          <Route path="/calendar" element={<CalendarPage />} />
+          <Route path="/leave-requests" element={<LeaveListPage />} />
+          <Route path="/balances" element={<BalancesPage />} />
+          <Route path="/balances/:employeeId" element={<Lazy page={EmployeeLedgerPage} />} />
+          <Route path="/overtime" element={<Lazy page={OvertimePage} />} />
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route index element={<Navigate to="/admin/employees" replace />} />
+            <Route path="employees" element={<Lazy page={EmployeesPage} />} />
+            <Route path="leave-types" element={<Lazy page={LeaveTypesPage} />} />
+            <Route path="grants" element={<Lazy page={GrantsPage} />} />
+            <Route path="opening-balances" element={<Lazy page={OpeningBalancesPage} />} />
+            <Route path="holidays" element={<Lazy page={HolidaysPage} />} />
+            <Route path="settings" element={<Lazy page={SettingsPage} />} />
+            <Route path="usage" element={<Lazy page={UsagePage} />} />
+            <Route path="audit-logs" element={<Lazy page={AuditLogPage} />} />
+            <Route path="members" element={<Lazy page={MembersPage} />} />
+            <Route path="system" element={<Lazy page={SystemPage} />} />
+          </Route>
+          <Route
+            path="*"
+            element={
+              <div className="page">
+                <EmptyState title="페이지를 찾을 수 없습니다." />
+              </div>
+            }
+          />
         </Route>
-        <Route
-          path="*"
-          element={
-            <div className="page">
-              <EmptyState title="페이지를 찾을 수 없습니다." />
-            </div>
-          }
-        />
-      </Route>
-    </Routes>
+      </Routes>
+    </AuthGate>
   );
 }

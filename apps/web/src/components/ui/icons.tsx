@@ -159,3 +159,42 @@ export function SidebarIcon({ side }: { side: "left" | "right" }) {
     </svg>
   );
 }
+
+/** 사람 (로그인 화면) */
+export function UserIcon({ size = 20 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      aria-hidden
+    >
+      <circle cx="10" cy="7" r="3.2" />
+      <path d="M3.8 16.5c.9-2.9 3.3-4.6 6.2-4.6s5.3 1.7 6.2 4.6" />
+    </svg>
+  );
+}
+
+/** 자물쇠 (새 비밀번호 화면) */
+export function LockIcon({ size = 20 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <rect x="4.5" y="8.5" width="11" height="8" rx="2" />
+      <path d="M7 8.5V6.5a3 3 0 0 1 6 0v2" />
+    </svg>
+  );
+}

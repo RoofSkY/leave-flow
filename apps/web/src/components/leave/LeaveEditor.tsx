@@ -46,6 +46,7 @@ import {
 } from "../ui/index.tsx";
 import { ApiRequestError, api, errorMessage } from "../../lib/api.ts";
 import { localToday } from "../../lib/format.ts";
+import { useMe } from "../../lib/auth.tsx";
 import { invalidateLeaveData, useBalancesAt, useEmployees, useHolidays, useLeaveTypes } from "../../lib/queries.ts";
 import type { EditorPrefill } from "./LeaveCalendar.tsx";
 import { estimateHandoverLines } from "./leaveQueries.ts";
@@ -148,6 +149,29 @@ function fitToSchedule(it: ItemDraft, s: WorkSchedule): ItemDraft {
     return m < ws ? s.workStart : m > we ? s.workEnd : t;
   };
   return { ...it, startTime: clamp(it.startTime, s.workStart), endTime: clamp(it.endTime, s.workEnd) };
+}
+
+/** 직원 고르기·바꾸기: 비상연락처는 그 직원 기본값(직접 고친 값은 그대로), 종류·시각은 그 직원에게 맞게 */
+function withEmployee(d: Draft, id: number | null, employees: Employee[], types: LeaveType[]): Draft {
+  const next = employees.find((e) => e.id === id) ?? null;
+  const prev = employees.find((e) => e.id === d.employeeId);
+  const keepContact = d.emergencyContact !== "" && d.emergencyContact !== prev?.emergencyContact;
+  return {
+    ...d,
+    employeeId: id,
+    emergencyContact: keepContact ? d.emergencyContact : (next?.emergencyContact ?? ""),
+    items: next
+      ? d.items.map((it) => {
+          // 새 직원에게 적용되지 않는 종류는 그 직원에게 적용되는 첫 종류로
+          const type = it.leaveTypeId !== null ? types.find((t) => t.id === it.leaveTypeId) : undefined;
+          const leaveTypeId =
+            type && !leaveTypeAppliesTo(type, next)
+              ? (types.find((t) => t.active && leaveTypeAppliesTo(t, next))?.id ?? null)
+              : it.leaveTypeId;
+          return fitToSchedule({ ...it, leaveTypeId }, next);
+        })
+      : d.items,
+  };
 }
 
 /** 휴가원 작성·수정 창. 기준 데이터를 불러온 뒤 폼을 띄움 */
@@ -264,7 +288,12 @@ function EditorForm({
   onSaved: (request: LeaveRequest) => void;
 }) {
   const editing = target.mode === "edit" ? target.request : null;
-  const [initial] = useState(() => initialDraft(target));
+  // 일반 계정은 본인 휴가원만: 새 휴가원의 직원을 본인으로 고정
+  const me = useMe();
+  const ownOnly = !me.isAdmin;
+  const [initial] = useState(() =>
+    ownOnly && !editing ? withEmployee(initialDraft(target), me.employeeId, employees, types) : initialDraft(target),
+  );
   const [draft, setDraft] = useState<Draft>(initial);
   const [saving, setSaving] = useState(false);
   const qc = useQueryClient();
@@ -417,29 +446,7 @@ function EditorForm({
       items: d.items.map((it) => (it.key === key ? { ...it, ...(typeof patch === "function" ? patch(it) : patch) } : it)),
     }));
 
-  const selectEmployee = (id: number | null) => {
-    const next = employees.find((e) => e.id === id) ?? null;
-    setDraft((d) => {
-      const prev = employees.find((e) => e.id === d.employeeId);
-      const keepContact = d.emergencyContact !== "" && d.emergencyContact !== prev?.emergencyContact;
-      return {
-        ...d,
-        employeeId: id,
-        emergencyContact: keepContact ? d.emergencyContact : (next?.emergencyContact ?? ""),
-        items: next
-          ? d.items.map((it) => {
-              // 새 직원에게 적용되지 않는 종류는 그 직원에게 적용되는 첫 종류로
-              const type = it.leaveTypeId !== null ? types.find((t) => t.id === it.leaveTypeId) : undefined;
-              const leaveTypeId =
-                type && !leaveTypeAppliesTo(type, next)
-                  ? (types.find((t) => t.active && leaveTypeAppliesTo(t, next))?.id ?? null)
-                  : it.leaveTypeId;
-              return fitToSchedule({ ...it, leaveTypeId }, next);
-            })
-          : d.items,
-      };
-    });
-  };
+  const selectEmployee = (id: number | null) => setDraft((d) => withEmployee(d, id, employees, types));
 
   const addItem = () =>
     setDraft((d) => {
@@ -611,7 +618,7 @@ function EditorForm({
                 {!e.active && <span className="faint">비활성</span>}
               </button>
             ))}
-            {employee && !editing && (
+            {employee && !editing && !ownOnly && (
               // 다시 직원 목록으로 (입력한 휴가 항목·사유는 그대로)
               <Button style={{ justifySelf: "start", alignSelf: "center" }} onClick={() => selectEmployee(null)}>
                 변경

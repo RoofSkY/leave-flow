@@ -487,7 +487,8 @@ export type AuditEntity =
   | "department"
   | "category"
   | "settings"
-  | "system";
+  | "system"
+  | "member";
 
 export type AuditAction =
   | "create"
@@ -508,6 +509,8 @@ export interface AuditLog {
   id: number;
   at: string;
   ip: string;
+  /** 작업한 계정의 아이디 (자동 작업·예전 기록은 "") */
+  memberName: string;
   entity: AuditEntity;
   entityId: number | null;
   /** 관련 직원 (필터용, 없으면 null) */
@@ -589,4 +592,36 @@ export interface DeleteCheck {
   balanceKept: boolean;
   /** 삭제할 수 없는 이유 (null = 삭제 가능) */
   blockedReason: string | null;
+}
+
+/** 로그인한 계정 */
+export interface Me {
+  id: number;
+  loginId: string;
+  /** 직원 성명 (admin 처럼 직원과 연결되지 않은 계정은 아이디) */
+  name: string;
+  employeeId: number | null;
+  isAdmin: boolean;
+  /** 처음부터 있는 admin 계정 (관리자 권한 주기·빼기). 아이디를 바꿔도 그대로 */
+  isSuper: boolean;
+  /** 새 비밀번호를 정해야 화면이 열림 (처음 로그인한 admin, 비밀번호를 초기화한 계정) */
+  mustChangePassword: boolean;
+}
+
+export interface AuthState {
+  /** 로그인하지 않았으면 null */
+  me: Me | null;
+}
+
+/** 회원 관리 화면의 계정 */
+export interface Member {
+  id: number;
+  loginId: string;
+  employeeId: number | null;
+  /** 연결된 직원의 성명·소속 (admin 은 "") */
+  employeeName: string;
+  department: string;
+  isAdmin: boolean;
+  isSuper: boolean;
+  createdAt: string;
 }

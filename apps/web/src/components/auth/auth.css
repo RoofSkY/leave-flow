@@ -1,0 +1,134 @@
+/* 로그인·새 비밀번호 화면 (가운데 흰 카드, 둥근 입력칸) */
+.auth-screen {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 32px 16px;
+  background: #f4f5f7;
+}
+.auth-card {
+  width: 100%;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 28px 24px 22px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--bg);
+  box-shadow: 0 1px 2px rgba(15, 15, 15, 0.04), 0 8px 24px rgba(15, 15, 15, 0.08);
+  text-align: center;
+}
+.auth-icon {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 2px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.auth-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+.auth-subtitle {
+  margin: -6px 0 2px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: left;
+}
+.auth-card .input {
+  height: 42px;
+  padding: 0 18px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: #f1f1f0;
+  font-size: 15px;
+}
+.auth-card .input:focus {
+  background: var(--bg);
+  border-color: var(--accent);
+}
+.auth-pw {
+  position: relative;
+}
+.auth-card .auth-pw .input {
+  padding-right: 46px;
+}
+.auth-pw-eye {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.auth-pw-eye:hover {
+  background: var(--bg-hover);
+  color: var(--text-muted);
+}
+.auth-check {
+  align-self: flex-start;
+  padding-left: 4px;
+}
+.auth-submit {
+  height: 44px;
+  margin-top: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--text-on-accent);
+  font-size: 15px;
+  font-weight: 700;
+  box-shadow: 0 6px 16px rgba(35, 131, 226, 0.28);
+  cursor: pointer;
+}
+.auth-submit:hover {
+  background: var(--accent-hover);
+}
+.auth-submit:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.auth-links {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.auth-link {
+  padding: 2px 6px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 13px;
+  cursor: pointer;
+}
+.auth-link:hover {
+  text-decoration: underline;
+}
+.auth-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.auth-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 13px;
+  text-align: center;
+}

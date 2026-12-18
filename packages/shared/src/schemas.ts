@@ -529,3 +529,51 @@ export function awardWorkDetails(targets: { name: string; days: number }[]): str
 
 /** 사회복무요원 특별휴가·특별휴가(시상) 양식 부서명 (고정) */
 export const SOLDIER_FORM_DEPARTMENT = "희망세움지역아동센터";
+
+/** 비밀번호: 4자 이상 */
+const passwordSchema = z
+  .string({ error: "비밀번호를 입력하세요." })
+  .min(4, "비밀번호는 4자 이상으로 정하세요.")
+  .max(100, "비밀번호는 100자 이하로 정하세요.");
+
+/** 아이디: 영문·숫자 2~20자 (대소문자는 구별하지 않음) */
+export const LOGIN_ID_PATTERN = /^[A-Za-z0-9]{2,20}$/;
+const loginIdSchema = z
+  .string({ error: "아이디를 입력하세요." })
+  .trim()
+  .regex(LOGIN_ID_PATTERN, "아이디는 영문·숫자 2~20자로 정하세요.");
+
+export const loginInput = z.object({
+  loginId: z.string({ error: "아이디를 입력하세요." }).trim().min(1, "아이디를 입력하세요.").max(50),
+  password: z.string({ error: "비밀번호를 입력하세요." }).min(1, "비밀번호를 입력하세요.").max(100),
+  remember: z.boolean().default(false),
+});
+export type LoginInput = z.infer<typeof loginInput>;
+
+/** 본인 계정 설정: 지금 비밀번호를 확인하고 아이디·비밀번호를 바꿈 (newPassword "" = 그대로) */
+export const accountChangeInput = z.object({
+  loginId: loginIdSchema,
+  currentPassword: z.string({ error: "지금 비밀번호를 입력하세요." }).min(1, "지금 비밀번호를 입력하세요."),
+  newPassword: z
+    .string()
+    .max(100, "비밀번호는 100자 이하로 정하세요.")
+    .refine((v) => v === "" || v.length >= 4, "비밀번호는 4자 이상으로 정하세요.")
+    .default(""),
+});
+export type AccountChangeInput = z.infer<typeof accountChangeInput>;
+
+/** 관리자가 계정 추가: 아이디·임시 비밀번호(처음 로그인 때 바꿔야 함)·연결할 직원 */
+export const memberCreateInput = z.object({
+  loginId: loginIdSchema,
+  password: passwordSchema,
+  employeeId: z.coerce.number({ error: "직원을 고르세요." }).int("직원을 고르세요.").positive("직원을 고르세요."),
+});
+export type MemberCreateInput = z.infer<typeof memberCreateInput>;
+
+/** 관리자가 아이디 변경 */
+export const memberLoginIdInput = z.object({ loginId: loginIdSchema });
+
+/** 관리자가 정하는 임시 비밀번호 */
+export const passwordResetInput = z.object({ password: passwordSchema });
+
+export const memberAdminInput = z.object({ isAdmin: z.boolean({ error: "관리자 권한 값이 없습니다." }) });

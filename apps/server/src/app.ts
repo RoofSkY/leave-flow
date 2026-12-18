@@ -5,8 +5,10 @@ import fastifyCompress from "@fastify/compress";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyRequest } from "fastify";
 import type { AppContext } from "./context.ts";
+import { installAccessControl } from "./lib/access.ts";
 import { ApiError } from "./lib/errors.ts";
 import { registerAuditLogRoutes } from "./routes/auditLogs.ts";
+import { registerAuthRoutes } from "./routes/auth.ts";
 import { registerBalanceRoutes } from "./routes/balances.ts";
 import { registerCalendarRoutes } from "./routes/calendar.ts";
 import { registerEmployeeRoutes } from "./routes/employees.ts";
@@ -14,6 +16,7 @@ import { registerGrantRoutes } from "./routes/grants.ts";
 import { registerHolidayRoutes } from "./routes/holidays.ts";
 import { registerLeaveRequestRoutes } from "./routes/leaveRequests.ts";
 import { registerLeaveTypeRoutes } from "./routes/leaveTypes.ts";
+import { registerMemberRoutes } from "./routes/members.ts";
 import { registerOpeningBalanceRoutes } from "./routes/openingBalances.ts";
 import { registerOvertimeRoutes } from "./routes/overtime.ts";
 import { registerSettingsRoutes } from "./routes/settings.ts";
@@ -52,7 +55,7 @@ export function hostnameOf(host: string): string {
 }
 
 /**
- * 로그인 없는 사무실 LAN 서버를 다른 사이트에서 조작하지 못하게 막는 API 요청 검사.
+ * 사무실 LAN 서버를 다른 사이트에서 조작하지 못하게 막는 API 요청 검사.
  * 실패하면 화면에 보여줄 { status, error }, 통과하면 null.
  * 1) Host: IP 주소·localhost·이 PC 이름·config allowedHosts 만 허용 (DNS 리바인딩 차단)
  * 2) 변경 요청(POST 등)에 Origin 이 있으면 Host 와 같아야 함 (다른 사이트의 폼·fetch 차단)
@@ -153,7 +156,11 @@ export async function buildApp(ctx: AppContext, opts: BuildAppOptions): Promise<
 
   await app.register(
     async (api) => {
+      // 라우트보다 먼저: 라우트마다 권한 규칙을 붙이고 요청마다 로그인·권한 검사
+      installAccessControl(api, ctx);
       api.get("/health", async () => ({ ok: true, version: ctx.version }));
+      registerAuthRoutes(api, ctx);
+      registerMemberRoutes(api, ctx);
       registerEmployeeRoutes(api, ctx);
       registerLeaveTypeRoutes(api, ctx);
       registerGrantRoutes(api, ctx);

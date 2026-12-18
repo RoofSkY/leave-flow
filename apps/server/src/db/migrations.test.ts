@@ -7,6 +7,53 @@ import { getLeaveRequest } from "../services/queries.ts";
 import { insertEmployee, insertGrant, insertLeaveType } from "../testing.ts";
 import { execute, openDatabase, queryAll } from "./index.ts";
 
+describe("마이그레이션 v13 members_by_admin", () => {
+  it("가입 신청(수락 전)과 접속 코드를 지우고, admin 계정을 표시하고, 가입 수락·거절 기록은 계정 추가·삭제로", () => {
+    const file = path.join(mkdtempSync(path.join(os.tmpdir(), "leave-flow-migration-")), "leave-flow.db");
+    let db = openDatabase(file);
+    const hong = insertEmployee(db, { name: "홍길동" });
+    const kim = insertEmployee(db, { name: "김철수" });
+
+    // v12 까지만 적용된 DB처럼 만든 뒤 다시 열어 v13 을 적용
+    db.exec(`ALTER TABLE members DROP COLUMN is_super;
+      ALTER TABLE members ADD COLUMN status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('pending', 'active'));
+      ALTER TABLE members ADD COLUMN signup_contact TEXT NOT NULL DEFAULT '';`);
+    const member = (loginId: string, employeeId: number, status: string) =>
+      execute(
+        db,
+        `INSERT INTO members (login_id, password_hash, employee_id, status, created_at, updated_at)
+         VALUES (?, 'none', ?, ?, '2026-12-18 09:00:00', '2026-12-18 09:00:00')`,
+        [loginId, employeeId, status],
+      );
+    member("hong", hong, "active");
+    member("kim", kim, "pending");
+    execute(db, "INSERT INTO settings (key, value) VALUES ('auth.accessCode', '\"1234\"'), ('auth.secret', '\"x\"')");
+    for (const action of ["approve", "reject"]) {
+      execute(
+        db,
+        "INSERT INTO audit_logs (at, ip, entity, action, summary) VALUES ('2026-12-18 09:00:00', '', 'member', ?, '')",
+        [action],
+      );
+    }
+    execute(db, "DELETE FROM schema_migrations WHERE version = 13");
+    db.close();
+    db = openDatabase(file);
+    try {
+      expect(queryAll(db, "SELECT login_id, is_super FROM members ORDER BY id")).toEqual([
+        { login_id: "admin", is_super: 1 },
+        { login_id: "hong", is_super: 0 },
+      ]);
+      expect(queryAll(db, "SELECT key FROM settings WHERE key LIKE 'auth.%'")).toEqual([]);
+      expect(queryAll(db, "SELECT action FROM audit_logs WHERE entity = 'member' ORDER BY id")).toEqual([
+        { action: "create" },
+        { action: "delete" },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
 describe("마이그레이션 v11 print_snapshot", () => {
   it("출력한 휴가원의 숫자를 지금 계산 그대로 저장 (사용 시간은 바꾸지 않음), 그 뒤 숫자가 바뀌면 휴가현황 바뀜", () => {
     const file = path.join(mkdtempSync(path.join(os.tmpdir(), "leave-flow-migration-")), "leave-flow.db");
