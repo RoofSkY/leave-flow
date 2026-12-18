@@ -21,7 +21,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [qc]);
 
   if (state.isPending) return <Spinner />;
-  if (state.error) {
+  // 처음 확인에 실패했을 때만 오류 화면. 다시 확인하다 실패하면(서버 재시작 중 등) 보던 화면·입력하던 내용을 그대로 둠
+  if (state.data === undefined) {
     return (
       <div className="page">
         <ErrorText error={state.error} />
