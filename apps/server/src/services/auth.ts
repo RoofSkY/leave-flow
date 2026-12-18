@@ -1,13 +1,14 @@
 // 로그인: 비밀번호 해시, 세션, 틀린 횟수 제한
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { addDays, type Me } from "@leave-flow/shared";
-import { execute, queryOne, type Db, type Row } from "../db/index.ts";
+import { execute, queryOne, transaction, type Db, type Row } from "../db/index.ts";
 import { conflict } from "../lib/errors.ts";
+import { writeAudit } from "./audit.ts";
 
 export const SESSION_COOKIE = "lf_session";
 /**
  * 처음부터 있는 계정의 아이디 (관리자 권한 주기·빼기, 삭제·권한 빼기 불가).
- * 그 계정은 아이디를 바꿀 수 있지만 다른 계정은 이 아이디를 쓸 수 없음
+ * 그 계정은 아이디를 바꿀 수 있지만 다른 계정은 이 아이디를 쓸 수 없음 (트레이에서 초기화하면 이 아이디로 되돌림)
  */
 export const SUPER_LOGIN_ID = "admin";
 
@@ -116,6 +117,30 @@ export function deleteMemberSessions(db: Db, memberId: number, keepToken?: strin
     memberId,
     keepToken ? tokenHash(keepToken) : "",
   ]);
+}
+
+/**
+ * 서버 PC 트레이 메뉴 "admin 계정 초기화": admin 계정을 처음 상태로 (아이디·비밀번호 admin, 다음 로그인 때 비밀번호를 바꿔야 함).
+ * admin 계정으로 로그인 중이던 것은 모두 끊음. now = "YYYY-MM-DD HH:MM:SS"
+ */
+export function resetSuperAccount(db: Db, now: string): void {
+  transaction(db, () => {
+    const row = queryOne<{ id: number; login_id: string }>(db, "SELECT id, login_id FROM members WHERE is_super = 1");
+    if (!row) throw new Error("admin 계정이 없습니다.");
+    execute(
+      db,
+      "UPDATE members SET login_id = ?, password_hash = ?, must_change_password = 1, updated_at = ? WHERE id = ?",
+      [SUPER_LOGIN_ID, hashPassword(SUPER_LOGIN_ID), now, row.id],
+    );
+    deleteMemberSessions(db, row.id);
+    const renamed = row.login_id === SUPER_LOGIN_ID ? "" : `, 아이디 ${row.login_id} → ${SUPER_LOGIN_ID}`;
+    writeAudit(
+      db,
+      "",
+      { entity: "member", entityId: row.id, action: "update", summary: `admin 계정 초기화 (서버 PC 트레이 메뉴${renamed})` },
+      now,
+    );
+  });
 }
 
 // ── 틀린 횟수 제한 (메모리, 접속 PC IP 기준) ─────────────

@@ -1,6 +1,6 @@
 ﻿<#
   leave-flow 트레이 — Windows 에 로그인하면 작업 스케줄러가 실행 (시작 메뉴 바로가기로도 실행).
-  launcher.mjs 를 띄우고 작업 표시줄 알림 영역(트레이)에 아이콘을 둠. 메뉴: 웹페이지 열기 / 포트 바꾸기 / 종료.
+  launcher.mjs 를 띄우고 작업 표시줄 알림 영역(트레이)에 아이콘을 둠. 메뉴: 웹페이지 열기 / 포트 바꾸기 / admin 계정 초기화 / 종료.
   종료하면 launcher 의 입력을 닫음 → launcher 가 서버와 함께 정상 종료 (트레이가 강제로 꺼져도 같음).
   이미 실행 중이면 웹페이지만 열고 끝남.
 #>
@@ -40,15 +40,21 @@ function Get-Url {
 
 function Open-Web { Start-Process (Get-Url) }
 
+# 지금 버전 폴더(versions\<state.json 의 current>) 안의 파일. 없으면 $null
+function Get-VersionFile($name) {
+  try {
+    $state = Get-Content -Path (Join-Path $InstallDir "state.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    $file = Join-Path $InstallDir "versions\$($state.current)\$name"
+    if (Test-Path $file) { return $file }
+  } catch { }
+  return $null
+}
+
 # 포트 바꾸기: 새 포트를 받아 지금 버전의 update-config.ps1 을 관리자 권한으로 실행 (config.json·방화벽 규칙 변경 후 다시 시작).
 # 다시 시작하면서 이 트레이도 꺼지고 예약 작업이 새 트레이를 띄움. 결과는 관리자 PowerShell 창에 보여 줌
 function Set-ServerPort {
-  $script = $null
-  try {
-    $state = Get-Content -Path (Join-Path $InstallDir "state.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-    $script = Join-Path $InstallDir "versions\$($state.current)\scripts\update-config.ps1"
-  } catch { }
-  if (-not ($script -and (Test-Path $script))) { Show-Error "update-config.ps1 을 찾을 수 없습니다.`n설치 프로그램으로 다시 설치하세요."; return }
+  $script = Get-VersionFile "scripts\update-config.ps1"
+  if (-not $script) { Show-Error "update-config.ps1 을 찾을 수 없습니다.`n설치 프로그램으로 다시 설치하세요."; return }
 
   Add-Type -AssemblyName Microsoft.VisualBasic
   $text = [Microsoft.VisualBasic.Interaction]::InputBox("새 접속 포트 번호를 입력하세요. (지금: $port)", $Title, "$port")
@@ -72,6 +78,31 @@ function Set-ServerPort {
     # 관리자 권한 확인 창에서 '아니요'
     Show-Error "관리자 권한이 없어 포트를 바꾸지 않았습니다."
   }
+}
+
+# admin 계정 초기화: 지금 버전의 server.mjs 를 관리자 권한으로 따로 실행해 admin 계정을 처음 상태(아이디·비밀번호 admin)로 되돌림.
+# 켜져 있는 서버는 그대로 두고, 결과는 종료 코드로 알림
+function Reset-AdminAccount {
+  $server = Get-VersionFile "server.mjs"
+  if (-not $server) { Show-Error "server.mjs 를 찾을 수 없습니다.`n설치 프로그램으로 다시 설치하세요."; return }
+
+  $answer = [System.Windows.Forms.MessageBox]::Show(
+    "admin 계정의 아이디와 비밀번호를 처음 값(admin / admin)으로 되돌립니다.`nadmin 계정으로 로그인 중이던 곳은 모두 로그아웃되고, 다음 로그인 때 새 비밀번호를 정해야 합니다.`n`n관리자 권한 확인 창이 뜨면 '예'를 누르세요.",
+    $Title, "OKCancel", "Warning")
+  if ($answer -ne "OK") { return }
+
+  try {
+    $proc = Start-Process -FilePath $nodeExe -Verb RunAs -WindowStyle Hidden -Wait -PassThru `
+      -ArgumentList "`"$server`" --reset-admin-account `"$InstallDir`""
+  } catch {
+    # 관리자 권한 확인 창에서 '아니요'
+    Show-Error "관리자 권한이 없어 admin 계정을 초기화하지 않았습니다."
+    return
+  }
+  if ($proc.ExitCode -ne 0) { Show-Error "admin 계정을 초기화하지 못했습니다 (종료 코드 $($proc.ExitCode))."; return }
+  [void][System.Windows.Forms.MessageBox]::Show(
+    "admin 계정을 초기화했습니다.`n아이디 admin, 비밀번호 admin 으로 로그인해 바로 새 비밀번호를 정하세요.",
+    $Title, "OK", "Information")
 }
 
 $mutex = New-Object System.Threading.Mutex($false, "Local\leave-flow-tray")
@@ -131,6 +162,8 @@ $openItem.Font = New-Object System.Drawing.Font($openItem.Font, [System.Drawing.
 $openItem.add_Click({ Open-Web })
 $portItem = $menu.Items.Add("포트 바꾸기…")
 $portItem.add_Click({ Set-ServerPort })
+$resetItem = $menu.Items.Add("admin 계정 초기화…")
+$resetItem.add_Click({ Reset-AdminAccount })
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 $exitItem = $menu.Items.Add("종료")
 $exitItem.add_Click({

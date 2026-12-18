@@ -2,6 +2,7 @@ import type { AuthState, LeaveSaveResult, Me, Member } from "@leave-flow/shared"
 import type { LightMyRequestResponse } from "fastify";
 import { describe, expect, it } from "vitest";
 import { execute, queryAll, queryOne } from "../db/index.ts";
+import { resetSuperAccount } from "../services/auth.ts";
 import {
   adminMemberId,
   createTestApp,
@@ -123,6 +124,32 @@ describe("로그인", () => {
     expect(out.json<AuthState>().me).toBeNull();
     expect(out.cookies.find((c) => c.name === "lf_session")?.maxAge).toBe(0);
     expect((await t.app.inject({ url: "/api/employees", headers: { cookie } })).statusCode).toBe(401);
+  });
+
+  it("서버 PC 트레이에서 admin 계정을 초기화하면 아이디·비밀번호가 admin 으로 돌아가고 로그인 중이던 것은 끊김", async () => {
+    const t = await createTestApp();
+    const changed = await t.app.inject({
+      method: "PUT",
+      url: "/api/auth/account",
+      payload: { loginId: "boss", currentPassword: "admin", newPassword: "secret" },
+    });
+    expect(changed.json<AuthState>().me).toMatchObject({ loginId: "boss", name: "boss", isSuper: true });
+
+    resetSuperAccount(t.db, "2026-10-19 10:00:00");
+    expect((await t.app.inject({ url: "/api/employees" })).statusCode).toBe(401);
+    const login = (loginId: string, password: string) =>
+      t.app.inject({ method: "POST", url: "/api/auth/login", headers: ANON, payload: { loginId, password } });
+    expect((await login("boss", "secret")).statusCode).toBe(400);
+    expect((await login("admin", "secret")).statusCode).toBe(400);
+    expect((await login("admin", "admin")).json<AuthState>().me).toMatchObject({
+      loginId: "admin",
+      isSuper: true,
+      mustChangePassword: true,
+    });
+    expect(queryAll(t.db, "SELECT summary, member_name, ip FROM audit_logs WHERE entity = 'member' ORDER BY id")).toEqual([
+      { summary: "아이디 변경: admin → boss", member_name: "admin", ip: "127.0.0.1" },
+      { summary: "admin 계정 초기화 (서버 PC 트레이 메뉴, 아이디 boss → admin)", member_name: "", ip: "" },
+    ]);
   });
 });
 
