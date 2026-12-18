@@ -1,4 +1,10 @@
-import { calculateLeaveUsage, type LeaveDayUsage, type LeaveUsage, type WorkSchedule } from "@leave-flow/shared";
+import {
+  LEAVE_STEP_MINUTES,
+  calculateLeaveUsage,
+  type LeaveDayUsage,
+  type LeaveUsage,
+  type WorkSchedule,
+} from "@leave-flow/shared";
 import { parseJson, queryAll, type Db } from "../db/index.ts";
 
 /** 기간 안의 휴무일 (활성 법정공휴일 + 센터 휴무일) */
@@ -23,7 +29,8 @@ export function computeItemUsage(
 }
 
 /**
- * 직접 입력한 사용 시간으로 바꿈. 날짜별은 계산값 비율로 나누고(합이 정확히 맞게 누적 반올림),
+ * 직접 입력한 사용 시간으로 바꿈. 날짜별은 계산값 비율로 나누고, 날짜별 몫이 10분 단위가 되게 누적값을 10분 단위로 반올림
+ * (예: 계산값 480·480·240분에 590분 → 240·230·120분. 직접 입력은 10분 단위라 합은 정확히 그 값).
  * 계산값이 0이면 (공휴일만 고른 경우 등) 시작일에 모두 둠. 0이면 날짜별·연도별 없음
  */
 export function withManualMinutes(usage: LeaveUsage, manualMinutes: number, startDate: string): LeaveUsage {
@@ -39,7 +46,7 @@ export function withManualMinutes(usage: LeaveUsage, manualMinutes: number, star
     byDate = usage.byDate
       .map((d) => {
         cum += d.minutes;
-        const upTo = Math.round((manualMinutes * cum) / computed);
+        const upTo = Math.round((manualMinutes * cum) / computed / LEAVE_STEP_MINUTES) * LEAVE_STEP_MINUTES;
         const minutes = upTo - given;
         given = upTo;
         return { date: d.date, minutes };
