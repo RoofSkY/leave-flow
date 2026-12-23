@@ -15,7 +15,7 @@ export function useMe(): Me {
   return me;
 }
 
-/** 일반 계정은 본인 휴가원만 작성·수정·취소·복구·출력 */
+/** 일반 계정은 본인 휴가원만 작성·수정·취소·복구 (출력은 모두) */
 export function canManageLeaveOf(me: Me, employeeId: number): boolean {
   return me.isAdmin || me.employeeId === employeeId;
 }

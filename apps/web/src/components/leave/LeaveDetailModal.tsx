@@ -24,7 +24,7 @@ function periodsText(r: LeaveRequest): string {
   return requestPeriods(r).map((p) => `${p.typeName} ${formatRangeKo(p.startAt, p.endAt)}`).join("\n");
 }
 
-/** 휴가원 상세: 수정 / 취소 / 복구 / 출력 / 영구 삭제(취소된 휴가원). 일반 계정은 다른 직원의 휴가원은 보기만 */
+/** 휴가원 상세: 수정 / 취소 / 복구 / 출력 / 영구 삭제(취소된 휴가원). 일반 계정은 다른 직원의 휴가원은 보기·출력만 */
 export function LeaveDetailModal({
   requestId,
   onClose,
@@ -43,7 +43,7 @@ export function LeaveDetailModal({
   const toast = useToast();
   const navigate = useNavigate();
   const me = useMe();
-  // 일반 계정은 본인 휴가원만 수정·취소·복구·출력·제출일 수정, 영구 삭제는 관리자만 (서버와 같은 규칙)
+  // 일반 계정은 본인 휴가원만 수정·취소·복구·제출일 수정 (출력은 모두), 영구 삭제는 관리자만 (서버와 같은 규칙)
   const canManage = r !== undefined && canManageLeaveOf(me, r.employeeId);
 
   const run = async (path: "cancel" | "restore", done: string) => {
@@ -169,6 +169,11 @@ ${periodsText(req)}
         </Button>
       </>
     )
+  ) : r?.status === "active" ? (
+    // 다른 직원의 휴가원: 출력만
+    <Button variant="primary" onClick={() => navigate(`/print/leave/${r.id}`)}>
+      출력
+    </Button>
   ) : undefined;
 
   return (

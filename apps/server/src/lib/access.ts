@@ -52,7 +52,7 @@ const RULES: Record<string, Access> = {
   // 일반 계정은 문서 하나의 기록(휴가원·시간외근무 상세 창)만: 라우트에서 검사
   "GET /audit-logs": "member",
 
-  // 휴가원: 일반 계정은 본인 것만 (라우트에서 검사), 영구 삭제는 관리자
+  // 휴가원: 일반 계정은 본인 것만 작성·수정·취소·복구 (라우트에서 검사), 출력은 모두, 영구 삭제는 관리자
   "GET /leave-requests": "member",
   "GET /leave-requests/:id": "member",
   "GET /leave-requests/:id/print-data": "member",
@@ -193,10 +193,10 @@ export function meOf(req: FastifyRequest): Me {
   return req.member;
 }
 
-/** 일반 계정은 본인 휴가원만 작성·수정·취소·복구·출력 */
+/** 일반 계정은 본인 휴가원만 작성·수정·취소·복구 (출력은 모두) */
 export function assertOwnLeave(req: FastifyRequest, employeeId: number): void {
   const me = meOf(req);
   if (!me.isAdmin && me.employeeId !== employeeId) {
-    throw new ApiError(403, "본인 휴가원만 작성·수정·취소·출력할 수 있습니다.");
+    throw new ApiError(403, "본인 휴가원만 작성·수정·취소할 수 있습니다.");
   }
 }

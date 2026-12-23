@@ -9,7 +9,7 @@
 - 오류는 `{ "error": "화면에 그대로 보여 줄 한국어 메시지" }`입니다. 400 입력 오류, 401 로그인 필요, 403 권한 없음, 404 없음, 409 상태상 불가(취소된 문서 수정 등), 429 5번 틀려 1분 잠김.
 - 생성은 201, 삭제는 204입니다 (공휴일 삭제는 재계산 결과와 함께 200).
 - 휴가원·시간외근무 신청서 수정(PUT)은 수정 창을 열 때의 `updatedAt`을 `baseUpdatedAt`으로 보냅니다. 그 사이 다른 사람이 저장했으면 409, 없으면 400.
-- **로그인**: 세션 쿠키 `lf_session`(HttpOnly). API마다 공개·로그인·관리자 중 무엇이 필요한지 `lib/access.ts`의 표에 적고, 표에 없는 API를 만들면 서버가 시작하지 않습니다. 비밀번호를 바꿔야 하는 계정은 `GET /api/auth/state`·`PUT /api/auth/account`·`POST /api/auth/logout`만 됩니다 (그 밖은 403). 일반 계정은 휴가원 작성·수정·취소·복구·제출일 수정·출력이 본인 것만(403), 변경 이력은 휴가원·시간외근무 신청서 하나의 기록(`entity`+`entityId`)만 봅니다. 변경 이력에는 작업한 계정(`memberName`)이 남습니다.
+- **로그인**: 세션 쿠키 `lf_session`(HttpOnly). API마다 공개·로그인·관리자 중 무엇이 필요한지 `lib/access.ts`의 표에 적고, 표에 없는 API를 만들면 서버가 시작하지 않습니다. 비밀번호를 바꿔야 하는 계정은 `GET /api/auth/state`·`PUT /api/auth/account`·`POST /api/auth/logout`만 됩니다 (그 밖은 403). 일반 계정은 휴가원 작성·수정·취소·복구·제출일 수정이 본인 것만(403, 출력은 모두), 변경 이력은 휴가원·시간외근무 신청서 하나의 기록(`entity`+`entityId`)만 봅니다. 변경 이력에는 작업한 계정(`memberName`)이 남습니다.
 - `app.ts`의 `checkApiRequest`가 요청을 먼저 검사합니다.
   - Host가 IP 주소·`localhost`·이 PC 이름·`allowedHosts`가 아니면 403
   - GET 외 요청의 `Origin`이 Host와 다르면 403

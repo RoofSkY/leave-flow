@@ -318,11 +318,11 @@ describe("권한", () => {
     expect((await s.asHong("PUT", "/api/settings", { defaultWorkStart: "09:00", defaultWorkEnd: "18:00" })).statusCode).toBe(403);
   });
 
-  it("일반 계정은 본인 휴가원만 작성·취소·복구·출력, 영구 삭제는 관리자만", async () => {
+  it("일반 계정은 본인 휴가원만 작성·취소·복구, 출력은 모두, 영구 삭제는 관리자만", async () => {
     const s = await setup();
     const others = await s.asHong("POST", "/api/leave-requests", leaveBody(s.kim, s.annual, "2026-10-20"));
     expect(others.statusCode).toBe(403);
-    expect(others.json().error).toBe("본인 휴가원만 작성·수정·취소·출력할 수 있습니다.");
+    expect(others.json().error).toBe("본인 휴가원만 작성·수정·취소할 수 있습니다.");
 
     const own = await s.asHong("POST", "/api/leave-requests", leaveBody(s.hong, s.annual, "2026-10-20"));
     expect(own.statusCode).toBe(201);
@@ -330,11 +330,11 @@ describe("권한", () => {
     const kimReq = await s.app.inject({ method: "POST", url: "/api/leave-requests", payload: leaveBody(s.kim, s.annual, "2026-10-21") });
     const kimId = kimReq.json<LeaveSaveResult>().request.id;
 
-    // 다른 직원의 휴가원: 보기·출력 미리보기·기록 보기만
+    // 다른 직원의 휴가원: 보기·출력·기록 보기만
     expect((await s.asHong("GET", `/api/leave-requests/${kimId}`)).statusCode).toBe(200);
     expect((await s.asHong("GET", `/api/leave-requests/${kimId}/print-data`)).statusCode).toBe(200);
     expect((await s.asHong("GET", `/api/audit-logs?entity=leave_request&entityId=${kimId}`)).statusCode).toBe(200);
-    expect((await s.asHong("POST", `/api/leave-requests/${kimId}/print`)).statusCode).toBe(403);
+    expect((await s.asHong("POST", `/api/leave-requests/${kimId}/print`)).statusCode).toBe(200);
     expect((await s.asHong("POST", `/api/leave-requests/${kimId}/cancel`)).statusCode).toBe(403);
 
     expect((await s.asHong("POST", `/api/leave-requests/${ownId}/print`)).statusCode).toBe(200);
@@ -350,6 +350,7 @@ describe("권한", () => {
     expect(logs).toEqual([
       { entity_id: ownId, action: "create", member_name: "hong" },
       { entity_id: kimId, action: "create", member_name: "admin" },
+      { entity_id: kimId, action: "print", member_name: "hong" },
       { entity_id: ownId, action: "print", member_name: "hong" },
       { entity_id: ownId, action: "cancel", member_name: "hong" },
       { entity_id: ownId, action: "restore", member_name: "hong" },

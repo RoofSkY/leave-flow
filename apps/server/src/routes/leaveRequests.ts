@@ -424,7 +424,6 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
   // 출력: 출력 기록 + 양식의 숫자 저장(출력 뒤 바뀌면 알리려고) + 변경 이력
   app.post("/leave-requests/:id/print", async (req) => {
     const r = printable(req.params);
-    assertOwnLeave(req, r.employeeId);
     return transaction(db, () => {
       const now = ctx.now();
       recordPrint(db, "leave", r.id, now);
