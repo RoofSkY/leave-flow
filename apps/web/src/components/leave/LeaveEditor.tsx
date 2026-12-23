@@ -296,6 +296,10 @@ function EditorForm({
   );
   const [draft, setDraft] = useState<Draft>(initial);
   const [saving, setSaving] = useState(false);
+  // 저장을 누른 뒤부터 입력 오류를 칸 아래에 보임 (고치면 바로 사라짐)
+  const [showErrors, setShowErrors] = useState(false);
+  const [errorTry, setErrorTry] = useState(0);
+  const formRef = useRef<HTMLDivElement>(null);
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
@@ -489,36 +493,26 @@ function EditorForm({
     onClose();
   };
 
+  /* 입력 오류: 칸·항목마다 (항목은 미완성·숨긴 종류·직접 입력 값을 항목 안에 표시) */
+  const badManual = (it: ItemDraft) => it.manualMinutes !== null && !manualValid(it.manualMinutes);
+  const errors = {
+    employee: draft.employeeId ? null : "직원을 선택하세요.",
+    items: draft.items.length ? null : "휴가 항목을 하나 이상 추가하세요.",
+    reason: draft.reason.trim() ? null : "휴가사유를 입력하세요.",
+    emergencyContact: draft.emergencyContact.trim() ? null : "비상연락처를 입력하세요.",
+  };
+  const hasError =
+    Object.values(errors).some(Boolean) || draft.items.some((it) => !isComplete(it) || hiddenPick(it) || badManual(it));
+  const shown = showErrors ? errors : null;
+  // 저장을 눌렀는데 오류가 있으면 첫 오류가 보이게
+  useEffect(() => {
+    if (errorTry) formRef.current?.querySelector(".field-error, .lf-err")?.scrollIntoView({ block: "center" });
+  }, [errorTry]);
+
   const save = async () => {
-    if (!draft.employeeId) {
-      toast("직원을 선택하세요.", "error");
-      return;
-    }
-    if (draft.items.length === 0) {
-      toast("휴가 항목을 하나 이상 추가하세요.", "error");
-      return;
-    }
-    const missing = draft.items.findIndex((it) => !isComplete(it));
-    if (missing >= 0) {
-      toast(`${missing + 1}번째 항목의 휴가 종류와 기간을 모두 입력하세요.`, "error");
-      return;
-    }
-    const hiddenIdx = draft.items.findIndex((it) => hiddenPick(it));
-    if (hiddenIdx >= 0) {
-      toast(`${hiddenIdx + 1}번째 항목: ${hiddenPick(draft.items[hiddenIdx]!)}`, "error");
-      return;
-    }
-    const badManual = draft.items.findIndex((it) => it.manualMinutes !== null && !manualValid(it.manualMinutes));
-    if (badManual >= 0) {
-      toast(`${badManual + 1}번째 항목의 사용 시간을 10분 단위로 입력하세요.`, "error");
-      return;
-    }
-    if (!draft.reason.trim()) {
-      toast("휴가사유를 입력하세요.", "error");
-      return;
-    }
-    if (!draft.emergencyContact.trim()) {
-      toast("비상연락처를 입력하세요.", "error");
+    if (hasError || !draft.employeeId) {
+      setShowErrors(true);
+      setErrorTry((n) => n + 1);
       return;
     }
     const body = {
@@ -560,7 +554,7 @@ function EditorForm({
   };
 
   const itemResult = (it: ItemDraft, idx: number) => {
-    if (!isComplete(it)) return <span className="faint">휴가 종류와 기간을 입력하세요.</span>;
+    if (!isComplete(it)) return <span className={showErrors ? "lf-err" : "faint"}>휴가 종류와 기간을 입력하세요.</span>;
     const hiddenMessage = hiddenPick(it);
     if (hiddenMessage) return <span className="lf-err">{hiddenMessage}</span>;
     const p = previewItem(idx);
@@ -599,8 +593,8 @@ function EditorForm({
         </>
       }
     >
-      <div className="lf-editor">
-        <FieldGroup label="직원" required>
+      <div className="lf-editor" ref={formRef}>
+        <FieldGroup label="직원" required error={shown?.employee}>
           {!employee && <EmployeeFilterInline value={filter} onChange={setFilter} />}
           <div className="lf-emp-grid">
             {employeeOptions.map((e) => (
@@ -671,6 +665,7 @@ function EditorForm({
                             leaveTypes={itemTypeOptions(it)}
                             labelOf={typeLabel}
                             value={it.leaveTypeId}
+                            invalid={showErrors && (it.leaveTypeId === null || !!hiddenPick(it))}
                             onChange={(v) => setItem(it.key, { leaveTypeId: v })}
                           />
                         </div>
@@ -718,6 +713,7 @@ function EditorForm({
                           <div className="dt-box">
                             <DateInput
                               value={it.startDate}
+                              invalid={showErrors && !isDateString(it.startDate)}
                               ariaLabel={`${n}번째 항목 시작일`}
                               onChange={(v) =>
                                 setItem(it.key, (cur) => ({
@@ -729,6 +725,7 @@ function EditorForm({
                             <TimeSelect
                               value={it.startTime}
                               options={times}
+                              invalid={showErrors && !isTimeString(it.startTime)}
                               ariaLabel={`${n}번째 항목 시작 시각`}
                               onChange={(v) => setItem(it.key, { startTime: v })}
                             />
@@ -742,12 +739,14 @@ function EditorForm({
                             <DateInput
                               value={it.endDate}
                               min={it.startDate || undefined}
+                              invalid={showErrors && !isDateString(it.endDate)}
                               ariaLabel={`${n}번째 항목 종료일`}
                               onChange={(v) => setItem(it.key, { endDate: v })}
                             />
                             <TimeSelect
                               value={it.endTime}
                               options={times}
+                              invalid={showErrors && !isTimeString(it.endTime)}
                               ariaLabel={`${n}번째 항목 종료 시각`}
                               onChange={(v) => setItem(it.key, { endTime: v })}
                             />
@@ -776,12 +775,16 @@ function EditorForm({
                           >
                             취소
                           </Button>
+                          {showErrors && badManual(it) && (
+                            <span className="field-error">사용 시간을 10분 단위로 입력하세요.</span>
+                          )}
                         </div>
                       )}
                     </div>
                   );
                 })}
               </div>
+              {shown?.items && <span className="field-error">{shown.items}</span>}
             </div>
 
             <Checkbox
@@ -799,16 +802,18 @@ function EditorForm({
               dayMinutes={dayMinutesOf(schedule)}
             />
 
-            <Field label="휴가사유" required>
+            <Field label="휴가사유" required error={shown?.reason}>
               <TextInput
                 value={draft.reason}
                 maxLength={500}
+                aria-invalid={shown?.reason ? true : undefined}
                 onChange={(e) => setDraft((d) => ({ ...d, reason: e.target.value }))}
               />
             </Field>
-            <Field label="비상연락처" required>
+            <Field label="비상연락처" required error={shown?.emergencyContact}>
               <PhoneInput
                 value={draft.emergencyContact}
+                invalid={!!shown?.emergencyContact}
                 onChange={(v) => setDraft((d) => ({ ...d, emergencyContact: v }))}
               />
             </Field>
