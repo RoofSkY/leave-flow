@@ -30,6 +30,7 @@ import {
 import { api, errorMessage, qs } from "../../lib/api.ts";
 import { currentYear, formatDateKo } from "../../lib/format.ts";
 import { invalidateLeaveData, qk, useEmployees, useLeaveTypes } from "../../lib/queries.ts";
+import { useSaveFilter, useSavedFilter } from "../../lib/savedFilters.ts";
 import "./masters.css";
 
 export function GrantsPage() {
@@ -39,10 +40,12 @@ export function GrantsPage() {
   const employees = useEmployees(true);
   const leaveTypes = useLeaveTypes(true);
   const [params, setParams] = useSearchParams();
-  // 부여일 기간 (기본은 올해 전체)은 서버에서, 칩 필터(소속·구분·직원 / 휴가 종류)는 화면에서 거름
+  // 부여일 기간 (기본은 올해 전체)은 서버에서, 칩 필터(소속·구분·직원 / 휴가 종류)는 화면에서 거름. 칩 필터는 계정마다 기억
   const period = usePeriodParams(params, setParams);
-  const [filter, setFilter] = useState(NO_FILTER);
-  const [typeIds, setTypeIds] = useState<number[]>([]);
+  const saved = useSavedFilter("grants", { employee: NO_FILTER, typeIds: [] as number[] });
+  const [filter, setFilter] = useState(saved.employee);
+  const [typeIds, setTypeIds] = useState(saved.typeIds);
+  useSaveFilter("grants", { employee: filter, typeIds });
   const [filterOpen, setFilterOpen] = useState(false);
   const [editing, setEditing] = useState<Grant | "new" | null>(null);
 

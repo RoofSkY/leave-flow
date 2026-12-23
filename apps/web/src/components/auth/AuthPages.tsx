@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { UNAUTHORIZED_EVENT, api, errorMessage } from "../../lib/api.ts";
 import { AUTH_KEY, MeContext, applyAuthState, logout, useMe } from "../../lib/auth.tsx";
+import { useSavedFiltersQuery } from "../../lib/savedFilters.ts";
 import { EyeIcon, LockIcon, UserIcon } from "../ui/icons.tsx";
 import { Button, Checkbox, ErrorText, Field, Modal, Spinner, TextInput, useToast } from "../ui/index.tsx";
 import "./auth.css";
@@ -32,7 +33,17 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const { me } = state.data;
   if (!me) return <LoginPage />;
   if (me.mustChangePassword) return <ForcedPasswordPage />;
-  return <MeContext.Provider value={me}>{children}</MeContext.Provider>;
+  return (
+    <MeContext.Provider value={me}>
+      <SavedFiltersGate>{children}</SavedFiltersGate>
+    </MeContext.Provider>
+  );
+}
+
+/** 계정마다 기억한 필터를 먼저 불러온 뒤 화면을 보여 줌 (못 불러와도 화면은 엶) */
+function SavedFiltersGate({ children }: { children: ReactNode }) {
+  const filters = useSavedFiltersQuery();
+  return filters.isPending ? <Spinner /> : children;
 }
 
 function AuthCard({

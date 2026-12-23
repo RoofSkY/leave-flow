@@ -19,6 +19,7 @@ import {
 } from "../../components/ui/index.tsx";
 import { api, errorMessage } from "../../lib/api.ts";
 import { invalidateLeaveData, useEmployees } from "../../lib/queries.ts";
+import { useRememberedParams } from "../../lib/savedFilters.ts";
 import "./masters.css";
 
 export function EmployeesPage() {
@@ -26,8 +27,9 @@ export function EmployeesPage() {
   const toast = useToast();
   const confirm = useConfirm();
   const employees = useEmployees(true);
-  // 비활성 포함은 주소에 둠 (?inactive=1) → 직원별 기록에서 [뒤로] 하면 그대로 돌아옴
+  // 비활성 포함은 주소에 둠 (?inactive=1) → 직원별 기록에서 [뒤로] 하면 그대로 돌아옴. 계정마다 기억
   const [params, setParams] = useSearchParams();
+  useRememberedParams("employees", ["inactive"], params, setParams);
   const showInactive = params.get("inactive") === "1";
   const setShowInactive = (on: boolean) => setParams(on ? { inactive: "1" } : {}, { replace: true });
   const [editing, setEditing] = useState<Employee | "new" | null>(null);

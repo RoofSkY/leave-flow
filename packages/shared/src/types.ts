@@ -1,5 +1,6 @@
 // 화면과 서버가 주고받는 데이터 형태 (API 응답). 입력 형태는 schemas.ts 참고.
 import type { ApprovalRole } from "./leave.ts";
+import type { FilterScreen } from "./schemas.ts";
 
 /** 연도별 / 누적 / 정한 날짜에 소멸 / 부여 후 기간이 지나면 소멸 / 소진 (누적처럼 쌓이고, 남은 양이 없으면 휴가원에서 숨길 수 있음) */
 export type BalanceMode = "yearly" | "cumulative" | "expire_date" | "grant_period" | "used_up";
@@ -614,6 +615,9 @@ export interface AuthState {
   /** 로그인하지 않았으면 null */
   me: Me | null;
 }
+
+/** 계정마다 기억한 화면별 필터 (기억한 적 없는 화면은 없음) */
+export type SavedFilters = Partial<Record<FilterScreen, unknown>>;
 
 /** 회원 관리 화면의 계정 */
 export interface Member {

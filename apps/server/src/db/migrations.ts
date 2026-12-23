@@ -487,4 +487,12 @@ UPDATE overtime_targets SET day_minutes = minutes / days WHERE days > 0;
       }
     },
   },
+  {
+    version: 15,
+    name: "member_filters",
+    sql: `
+-- 계정마다 기억하는 화면별 필터 (JSON 객체: 화면 이름 → 그 화면의 필터)
+ALTER TABLE members ADD COLUMN filters TEXT NOT NULL DEFAULT '{}';
+`,
+  },
 ];

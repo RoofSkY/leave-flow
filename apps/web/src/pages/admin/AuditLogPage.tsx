@@ -9,6 +9,7 @@ import { Badge, Button, EmptyState, ErrorText, Field, PageHeader, Select, Spinne
 import { api, qs } from "../../lib/api.ts";
 import { formatTimestamp } from "../../lib/format.ts";
 import { qk, useEmployees } from "../../lib/queries.ts";
+import { useSaveFilter, useSavedFilter } from "../../lib/savedFilters.ts";
 
 const PAGE_SIZE = 50;
 
@@ -23,7 +24,10 @@ interface Filters {
 const EMPTY_FILTERS: Filters = { from: "", to: "", entity: "", employeeId: null, action: "" };
 
 export function AuditLogPage() {
-  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  // 기간 말고는 계정마다 기억
+  const saved = useSavedFilter("auditLogs", { entity: "", employeeId: null, action: "" } as Omit<Filters, "from" | "to">);
+  const [filters, setFilters] = useState<Filters>(() => ({ ...EMPTY_FILTERS, ...saved }));
+  useSaveFilter("auditLogs", { entity: filters.entity, employeeId: filters.employeeId, action: filters.action });
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<number | null>(null);
   const employees = useEmployees(true);

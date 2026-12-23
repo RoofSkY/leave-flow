@@ -1,4 +1,11 @@
-import { accountChangeInput, loginInput, type AuthState } from "@leave-flow/shared";
+import {
+  accountChangeInput,
+  filterScreenSchema,
+  loginInput,
+  savedFilterInput,
+  type AuthState,
+  type SavedFilters,
+} from "@leave-flow/shared";
 import type { FastifyInstance } from "fastify";
 import type { AppContext } from "../context.ts";
 import { execute, queryOne, transaction } from "../db/index.ts";
@@ -103,5 +110,23 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       }
       return { me: meFromRow(queryOne(db, `${MEMBER_WITH_EMPLOYEE_SQL} WHERE m.id = ?`, [me.id])!) } satisfies AuthState;
     });
+  });
+
+  // 계정마다 기억하는 화면별 필터 (어느 PC에서 로그인해도 같음). 변경 이력에는 남기지 않음
+  app.get("/auth/filters", async (req) => {
+    const row = queryOne<{ filters: string }>(db, "SELECT filters FROM members WHERE id = ?", [meOf(req).id]);
+    return JSON.parse(row?.filters ?? "{}") as SavedFilters;
+  });
+
+  // 한 화면의 필터만 바꿈 (다른 화면에서 동시에 저장해도 서로 덮지 않게)
+  app.put("/auth/filters/:screen", async (req, reply) => {
+    const screen = parseInput(filterScreenSchema, (req.params as { screen?: string }).screen);
+    const value = parseInput(savedFilterInput, req.body);
+    execute(db, "UPDATE members SET filters = json_set(filters, ?, json(?)) WHERE id = ?", [
+      `$.${screen}`,
+      JSON.stringify(value),
+      meOf(req).id,
+    ]);
+    return reply.status(204).send();
   });
 }

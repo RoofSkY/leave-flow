@@ -28,6 +28,8 @@ const RULES: Record<string, Access> = {
   "POST /auth/login": "public",
   "POST /auth/logout": "public",
   "PUT /auth/account": "member",
+  "GET /auth/filters": "member",
+  "PUT /auth/filters/:screen": "member",
 
   // 회원 관리 (관리자 계정에 대한 작업은 admin 만: 라우트에서 검사)
   "GET /members": "admin",

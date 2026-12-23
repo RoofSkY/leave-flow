@@ -290,6 +290,38 @@ describe("계정 추가·계정 설정", () => {
   });
 });
 
+describe("필터 기억", () => {
+  it("계정마다 화면별 필터를 저장하고, 한 화면을 바꿔도 다른 화면은 그대로", async () => {
+    const t = await createTestApp();
+    const hong = insertEmployee(t.db, { name: "홍길동" });
+    const hongCookie = loginCookie(t.db, insertMember(t.db, { loginId: "hong", employeeId: hong }));
+    const get = (cookie?: string) => t.app.inject({ url: "/api/auth/filters", headers: cookie ? { cookie } : {} });
+    const put = (screen: string, value: unknown) =>
+      t.app.inject({
+        method: "PUT",
+        url: `/api/auth/filters/${screen}`,
+        headers: { "content-type": "application/json" },
+        payload: JSON.stringify(value),
+      });
+
+    expect((await get()).json()).toEqual({});
+    expect((await put("leaveList", [["dept", "아동사업부"], ["emp", "3"]])).statusCode).toBe(204);
+    expect((await put("calendar", { showCancelled: true, hidden: { employeeIds: [3] } })).statusCode).toBe(204);
+    expect((await put("leaveList", [["status", "active"]])).statusCode).toBe(204);
+    expect((await get()).json()).toEqual({
+      leaveList: [["status", "active"]],
+      calendar: { showCancelled: true, hidden: { employeeIds: [3] } },
+    });
+    // 다른 계정은 따로
+    expect((await get(hongCookie)).json()).toEqual({});
+
+    expect((await put("members", {})).json().error).toBe("필터를 기억하는 화면이 아닙니다.");
+    expect((await put("usage", "abc")).statusCode).toBe(400);
+    expect((await put("usage", { q: "x".repeat(20_000) })).json().error).toBe("필터가 너무 깁니다.");
+    expect((await t.app.inject({ url: "/api/auth/filters", headers: ANON })).statusCode).toBe(401);
+  });
+});
+
 describe("권한", () => {
   async function setup() {
     const t = await createTestApp();

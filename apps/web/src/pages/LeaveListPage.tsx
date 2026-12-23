@@ -26,6 +26,7 @@ import {
 import { FilterButton, usePeriodParams } from "../components/form/ChipFilter.tsx";
 import { currentYear, formatDateKo, formatTimestamp } from "../lib/format.ts";
 import { qk, useLeaveTypes } from "../lib/queries.ts";
+import { useRememberedParams } from "../lib/savedFilters.ts";
 import "../components/leave/leave.css";
 
 /** 사용 시간 합계 (1일 = 휴가원에 저장된 근무시간 기준) */
@@ -97,6 +98,8 @@ const LeaveListRow = memo(function LeaveListRow({
 /** 휴가원 목록 (/leave-requests): 기간·상태·직원·휴가 종류 필터로 찾아 상세에서 수정·취소·복구·출력 */
 export function LeaveListPage() {
   const [params, setParams] = useSearchParams();
+  // 조회 기간 말고는 계정마다 기억
+  useRememberedParams("leaveList", ["dept", "cat", "emp", "type", "status", "print"], params, setParams);
   const thisYear = currentYear();
   // 조회 기간: 기본은 올해 전체
   const period = usePeriodParams(params, setParams);

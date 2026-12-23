@@ -40,6 +40,7 @@ import { Checkbox, ColorDot, EmptyState, ErrorText, PageHeader, Spinner, TextInp
 import { api, qs } from "../lib/api.ts";
 import { currentYear, expiryNote } from "../lib/format.ts";
 import { qk } from "../lib/queries.ts";
+import { useRememberedParams } from "../lib/savedFilters.ts";
 import "./BalancesPage.css";
 
 /** 인쇄 부제목에 넣을 조건: "소속 아동사업부 · 구분 직원 · 직원 홍길동" */
@@ -199,6 +200,8 @@ function BalanceTable({ rows, types, year }: { rows: UsageRow[]; types: LeaveTyp
 export function BalancesPage() {
   // 연도·필터·이름 검색·비활성 포함은 주소에 둠 → 직원별 기록에서 [뒤로] 하면 그대로 돌아옴
   const [params, setParams] = useSearchParams();
+  // 소속·구분·직원·비활성 포함은 계정마다 기억 (연도·이름 검색은 빼고)
+  useRememberedParams("balances", ["dept", "cat", "emp", "inactive"], params, setParams);
   const setParam = (key: string, value: string | null) =>
     setParams(
       (prev) => {

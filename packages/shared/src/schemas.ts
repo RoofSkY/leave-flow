@@ -576,6 +576,26 @@ export const accountChangeInput = z.object({
 });
 export type AccountChangeInput = z.infer<typeof accountChangeInput>;
 
+/** 계정마다 필터를 기억하는 화면 (서버에 저장 → 다른 PC에서 로그인해도 같음). 필터 내용은 화면이 정함 */
+export const FILTER_SCREENS = [
+  "calendar",
+  "leaveList",
+  "balances",
+  "overtime",
+  "employees",
+  "grants",
+  "openingBalances",
+  "usage",
+  "auditLogs",
+] as const;
+export type FilterScreen = (typeof FILTER_SCREENS)[number];
+export const filterScreenSchema = z.enum(FILTER_SCREENS, { error: "필터를 기억하는 화면이 아닙니다." });
+
+/** 한 화면의 필터 (JSON 객체나 배열) */
+export const savedFilterInput = z
+  .union([z.record(z.string(), z.unknown()), z.array(z.unknown())], { error: "필터 형식이 올바르지 않습니다." })
+  .refine((v) => JSON.stringify(v).length <= 20_000, "필터가 너무 깁니다.");
+
 /** 관리자가 계정 추가: 아이디·임시 비밀번호(처음 로그인 때 바꿔야 함)·연결할 직원 */
 export const memberCreateInput = z.object({
   loginId: loginIdSchema,

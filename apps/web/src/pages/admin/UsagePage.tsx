@@ -32,6 +32,7 @@ import { Badge, ColorDot, EmptyState, ErrorText, PageHeader, Spinner } from "../
 import { api, qs } from "../../lib/api.ts";
 import { currentYear } from "../../lib/format.ts";
 import { qk } from "../../lib/queries.ts";
+import { useSaveFilter, useSavedFilter } from "../../lib/savedFilters.ts";
 
 /** 1일 = 그 직원의 하루 근무시간 */
 function Amount({ minutes, dayMinutes, negative }: { minutes: number; dayMinutes: number; negative?: boolean }) {
@@ -146,9 +147,12 @@ export function UsagePage() {
     queryFn: () => api.get<UsageReport>(`/api/usage${qs({ year })}`),
   });
   const report = usage.data;
-  // 칩 필터: 소속·구분·직원은 행, 휴가 종류는 열을 화면에서 거름. 기간은 연도 단위 (기본은 올해)
-  const [filter, setFilter] = useState(NO_FILTER);
-  const [typeIds, setTypeIds] = useState<number[]>([]);
+  // 칩 필터: 소속·구분·직원은 행, 휴가 종류는 열을 화면에서 거름. 기간은 연도 단위 (기본은 올해).
+  // 연도 말고는 계정마다 기억
+  const saved = useSavedFilter("usage", { employee: NO_FILTER, typeIds: [] as number[] });
+  const [filter, setFilter] = useState(saved.employee);
+  const [typeIds, setTypeIds] = useState(saved.typeIds);
+  useSaveFilter("usage", { employee: filter, typeIds });
   const [filterOpen, setFilterOpen] = useState(false);
   const matches = useEmployeeFilterMatch(filter);
   const employeeChips = useEmployeeChips(filter, setFilter);

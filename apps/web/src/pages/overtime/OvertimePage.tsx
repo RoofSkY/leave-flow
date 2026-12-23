@@ -53,12 +53,16 @@ import {
 import { errorMessage } from "../../lib/api.ts";
 import { formatDateKo, formatRangeKo, formatTimestamp } from "../../lib/format.ts";
 import { invalidateLeaveData } from "../../lib/queries.ts";
+import { useRememberedParams } from "../../lib/savedFilters.ts";
 
 const KINDS: OvertimeKind[] = ["general", "soldier", "award"];
 
 /** 시간외근무 신청서 목록: 일반 / 사회복무요원 특별휴가 / 특별휴가(시상) */
 export function OvertimePage() {
   const [params, setParams] = useSearchParams();
+  // 소속·구분·직원·출력 상태·취소된 것 포함은 계정마다 기억 (탭·기간은 빼고).
+  // 다른 화면에서 신청서 하나를 찾아 들어올 때(?focus=)는 그 줄이 가려지지 않게 기억한 필터를 넣지 않음
+  useRememberedParams("overtime", ["dept", "cat", "emp", "print", "cancelled"], params, setParams, !params.has("focus"));
   const kind = KINDS.find((k) => k !== "general" && k === params.get("tab")) ?? "general";
   // 조회 기간 (기본은 올해 전체): 일반 = 근무 시작일, 요원·시상 = 지급일 기준
   const period = usePeriodParams(params, setParams);
