@@ -62,7 +62,7 @@ export function OpeningBalancesPage() {
   const canAdd = allEmployees.some((e) => e.active) && allTypes.some((t) => t.active);
   const matches = useEmployeeFilterMatch(filter);
   const employeeChips = useEmployeeChips(filter, setFilter);
-  const typeChips = useLeaveTypeChips(allTypes, typeIds, setTypeIds);
+  const typeChips = useLeaveTypeChips(allTypes, typeIds, setTypeIds, employeeChips.selected);
   const picked = [...employeeChips.picked, ...typeChips.picked, ...period.picked];
 
   const remove = useMutation({

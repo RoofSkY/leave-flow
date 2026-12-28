@@ -63,7 +63,7 @@ interface LeaveListFilterProps {
 /** 휴가원 목록 필터: 칩 패널(필터 버튼으로 열고 닫음) + 고른 조건 칩 줄(늘 보임) */
 export function LeaveListFilter(p: LeaveListFilterProps) {
   const employee = useEmployeeChips(p.employee, p.onEmployeeChange);
-  const types = useLeaveTypeChips(p.leaveTypes, p.typeIds, p.onTypeIdsChange);
+  const types = useLeaveTypeChips(p.leaveTypes, p.typeIds, p.onTypeIdsChange, employee.selected);
 
   // 고른 조건 칩: 소속 → 구분 → 직원 → 휴가 종류 → 신청 상태 → 출력 상태 → 기간
   const picked: PickedChip[] = [

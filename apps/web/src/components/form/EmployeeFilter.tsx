@@ -1,12 +1,12 @@
-import { leaveTypeAppliesTo, type Employee, type LeaveTypeTarget } from "@leave-flow/shared";
+import type { Employee, LeaveTypeTarget } from "@leave-flow/shared";
 import { useMemo, type ReactNode } from "react";
 import { Button, Checkbox, ErrorText, Spinner } from "../ui/index.tsx";
 import { useCategories, useDepartments, useEmployees } from "../../lib/queries.ts";
 import "./form.css";
 
 /**
- * 직원 필터 값과 거르기 (휴가원 목록·휴가원 작성·잔여 현황·시간외근무). 휴가 종류 적용 대상과 같은 방식:
- * 소속·구분은 고른 칸끼리 모두 맞아야(칸 안에서는 하나만), 따로 고른 직원은 조건과 관계없이 더함.
+ * 직원 필터 값과 거르기 (휴가원 목록·휴가원 작성·잔여 현황·시간외근무).
+ * 소속·구분·직원은 고른 칸끼리 모두 맞아야(칸 안에서는 하나만): 직원은 고른 소속·구분 안에서 더 좁힘.
  * 아무것도 고르지 않으면 모두 보임. 소속·구분은 기록 당시가 아니라 직원의 지금 값.
  */
 export type EmployeeFilterValue = LeaveTypeTarget;
@@ -19,7 +19,11 @@ export function filterMatches(
   f: EmployeeFilterValue,
   employee: Pick<Employee, "id" | "department" | "category">,
 ): boolean {
-  return countOf(f) === 0 || leaveTypeAppliesTo({ target: f }, employee);
+  return (
+    (f.departments.length === 0 || f.departments.includes(employee.department)) &&
+    (f.categories.length === 0 || f.categories.includes(employee.category)) &&
+    (f.employeeIds.length === 0 || f.employeeIds.includes(employee.id))
+  );
 }
 
 /** 직원 번호로 거르기 (영구 삭제된 직원은 남은 소속·구분으로). 직원 정보를 불러오기 전에는 따로 고른 직원만 */

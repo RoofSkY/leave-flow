@@ -62,7 +62,7 @@ export function GrantsPage() {
   const canAdd = allEmployees.some((e) => e.active) && allTypes.some((t) => t.active);
   const matches = useEmployeeFilterMatch(filter);
   const employeeChips = useEmployeeChips(filter, setFilter);
-  const typeChips = useLeaveTypeChips(allTypes, typeIds, setTypeIds);
+  const typeChips = useLeaveTypeChips(allTypes, typeIds, setTypeIds, employeeChips.selected);
   const picked = [...employeeChips.picked, ...typeChips.picked, ...period.picked];
   // 직원을 한 명만 고르면 그 직원 잔여 요약·부여 추가 기본값, 종류도 하나만 고르면 기본값
   const employeeId = filter.employeeIds.length === 1 ? filter.employeeIds[0]! : null;

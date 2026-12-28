@@ -156,7 +156,7 @@ export function UsagePage() {
   const [filterOpen, setFilterOpen] = useState(false);
   const matches = useEmployeeFilterMatch(filter);
   const employeeChips = useEmployeeChips(filter, setFilter);
-  const typeChips = useLeaveTypeChips(report?.leaveTypes ?? [], typeIds, setTypeIds);
+  const typeChips = useLeaveTypeChips(report?.leaveTypes ?? [], typeIds, setTypeIds, employeeChips.selected);
   const yearFilter = useYearFilter(year, setYear);
   const picked = [...employeeChips.picked, ...typeChips.picked, ...yearFilter.picked];
   const leaveTypes = (report?.leaveTypes ?? []).filter((t) => typeIds.length === 0 || typeIds.includes(t.id));

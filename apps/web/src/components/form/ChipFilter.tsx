@@ -1,4 +1,4 @@
-import { formatDotDate, isDateString, type LeaveType } from "@leave-flow/shared";
+import { formatDotDate, isDateString, leaveTypeAppliesTo, type Employee, type LeaveType } from "@leave-flow/shared";
 import type { ReactNode } from "react";
 import type { SetURLSearchParams } from "react-router";
 import { currentYear } from "../../lib/format.ts";
@@ -7,7 +7,7 @@ import { DateInput } from "./index.tsx";
 import { YearSelect } from "../admin-reports/YearSelect.tsx";
 import { Button, ColorDot, ErrorText, Spinner } from "../ui/index.tsx";
 import { CloseIcon, FilterIcon, ResetIcon } from "../ui/icons.tsx";
-import type { EmployeeFilterValue } from "./EmployeeFilter.tsx";
+import { filterMatches, type EmployeeFilterValue } from "./EmployeeFilter.tsx";
 import "./form.css";
 
 /**
@@ -154,21 +154,31 @@ export function useYearFilter(year: number, setYear: (year: number) => void) {
   return { row, picked, reset };
 }
 
-/** 휴가 종류 칩 줄(중복 선택, 관리 이름)과 고른 조건 칩. 지난 기록도 거를 수 있게 비활성 종류도 넘겨받아 표시 */
+/**
+ * 휴가 종류 칩 줄(중복 선택, 관리 이름)과 고른 조건 칩. 지난 기록도 거를 수 있게 비활성 종류도 넘겨받아 표시.
+ * employees(직원 필터로 고른 직원)를 주면 그 직원 중 한 명에게라도 적용되는 종류만 (고른 종류는 늘 보임)
+ */
 export function useLeaveTypeChips(
   leaveTypes: readonly LeaveType[],
   ids: readonly number[],
   onChange: (ids: number[]) => void,
+  employees?: readonly Employee[] | null,
 ) {
   const allIds = leaveTypes.map((t) => t.id);
+  const shown = employees
+    ? leaveTypes.filter((t) => ids.includes(t.id) || employees.some((e) => leaveTypeAppliesTo(t, e)))
+    : leaveTypes;
   const picked: PickedChip[] = ids.map((id) => ({
     key: `t:${id}`,
     label: leaveTypes.find((t) => t.id === id)?.name ?? `종류 ${id}`,
     remove: () => onChange(ids.filter((v) => v !== id)),
   }));
   const row = (
-    <ChipRow label="휴가 종류" empty="등록된 휴가 종류가 없습니다.">
-      {leaveTypes.map((t) => (
+    <ChipRow
+      label="휴가 종류"
+      empty={leaveTypes.length ? "고른 직원에게 맞는 휴가 종류가 없습니다." : "등록된 휴가 종류가 없습니다."}
+    >
+      {shown.map((t) => (
         <Chip key={t.id} on={ids.includes(t.id)} onClick={() => onChange(inOrder(allIds, toggle(ids, t.id)))}>
           {t.name}
           {!t.active && <span className="faint">비활성</span>}
@@ -181,7 +191,10 @@ export function useLeaveTypeChips(
 
 /**
  * 소속·구분·직원 칩 줄과 고른 조건 칩. 거르는 방식은 EmployeeFilter 와 같음
- * (소속·구분은 고른 칸끼리 모두 맞아야, 칸 안에서는 하나만 / 따로 고른 직원은 더함)
+ * (고른 칸끼리 모두 맞아야, 칸 안에서는 하나만 / 직원은 고른 소속·구분 안에서 더 좁힘).
+ * 고른 조건으로는 나올 수 없는 칩은 숨김: 소속은 고른 구분의 직원이 있는 것만, 구분은 그 반대,
+ * 직원은 고른 소속·구분에 맞는 사람만 (고른 칩은 늘 보임).
+ * selected: 필터에 맞는 직원 (고른 게 없으면 null) → useLeaveTypeChips 에 넘겨 종류도 좁힘
  */
 export function useEmployeeChips(f: EmployeeFilterValue, onChange: (value: EmployeeFilterValue) => void) {
   const departmentsQ = useDepartments();
@@ -191,6 +204,20 @@ export function useEmployeeChips(f: EmployeeFilterValue, onChange: (value: Emplo
   const departments = (departmentsQ.data ?? []).map((d) => d.name);
   const categories = (categoriesQ.data ?? []).map((c) => c.name);
   const employees = employeesQ.data ?? [];
+
+  const inDepartment = (e: Employee) => f.departments.length === 0 || f.departments.includes(e.department);
+  const inCategory = (e: Employee) => f.categories.length === 0 || f.categories.includes(e.category);
+  const shownDepartments =
+    f.categories.length === 0
+      ? departments
+      : departments.filter((d) => f.departments.includes(d) || employees.some((e) => e.department === d && inCategory(e)));
+  const shownCategories =
+    f.departments.length === 0
+      ? categories
+      : categories.filter((c) => f.categories.includes(c) || employees.some((e) => e.category === c && inDepartment(e)));
+  const shownEmployees = employees.filter((e) => f.employeeIds.includes(e.id) || (inDepartment(e) && inCategory(e)));
+  const anyPicked = f.departments.length + f.categories.length + f.employeeIds.length > 0;
+  const selected = anyPicked && employeesQ.data ? employeesQ.data.filter((e) => filterMatches(f, e)) : null;
 
   const picked: PickedChip[] = [
     ...f.departments.map((d) => ({
@@ -217,8 +244,8 @@ export function useEmployeeChips(f: EmployeeFilterValue, onChange: (value: Emplo
     <Spinner />
   ) : (
     <>
-      <ChipRow label="소속" empty="등록된 소속이 없습니다.">
-        {departments.map((d) => (
+      <ChipRow label="소속" empty={departments.length ? "고른 구분에 맞는 소속이 없습니다." : "등록된 소속이 없습니다."}>
+        {shownDepartments.map((d) => (
           <Chip
             key={d}
             on={f.departments.includes(d)}
@@ -228,8 +255,8 @@ export function useEmployeeChips(f: EmployeeFilterValue, onChange: (value: Emplo
           </Chip>
         ))}
       </ChipRow>
-      <ChipRow label="구분" empty="등록된 구분이 없습니다.">
-        {categories.map((c) => (
+      <ChipRow label="구분" empty={categories.length ? "고른 소속에 맞는 구분이 없습니다." : "등록된 구분이 없습니다."}>
+        {shownCategories.map((c) => (
           <Chip
             key={c}
             on={f.categories.includes(c)}
@@ -239,8 +266,8 @@ export function useEmployeeChips(f: EmployeeFilterValue, onChange: (value: Emplo
           </Chip>
         ))}
       </ChipRow>
-      <ChipRow label="직원" empty="등록된 직원이 없습니다.">
-        {employees.map((e) => (
+      <ChipRow label="직원" empty={employees.length ? "고른 소속·구분에 맞는 직원이 없습니다." : "등록된 직원이 없습니다."}>
+        {shownEmployees.map((e) => (
           <Chip key={e.id} on={f.employeeIds.includes(e.id)} onClick={() => onChange({ ...f, employeeIds: toggle(f.employeeIds, e.id) })}>
             <ColorDot color={e.color} />
             {e.name}
@@ -251,5 +278,5 @@ export function useEmployeeChips(f: EmployeeFilterValue, onChange: (value: Emplo
     </>
   );
 
-  return { rows, picked };
+  return { rows, picked, selected };
 }
