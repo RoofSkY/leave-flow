@@ -1,25 +1,41 @@
 .app {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
 }
 
+/* 상단 메뉴: 화면 위에 고정, 내용이 아래로 지나가며 얇은 반투명 바탕 너머로 흐리게 보임 */
 .topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 40;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   height: var(--topbar-height);
-  padding: 0 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
-  flex: none;
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  background: var(--bg-bar);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+}
+/* 블러가 안 되는 브라우저에서는 거의 불투명하게 (글자가 겹쳐 보이지 않게) */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .topbar {
+    background: rgba(251, 251, 253, 0.97);
+  }
 }
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-right: 12px;
-  font-weight: 700;
+  gap: var(--space-2);
+  margin-right: var(--space-4);
+  font-size: var(--text-md);
+  font-weight: 600;
+  letter-spacing: var(--tracking-tight);
   color: var(--text);
   white-space: nowrap;
 }
@@ -27,9 +43,9 @@
   text-decoration: none;
 }
 .brand-mark {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-sm);
   background: var(--accent);
   position: relative;
 }
@@ -46,20 +62,27 @@
   display: inline-flex;
   align-items: center;
   height: 30px;
-  padding: 0 10px;
-  border-radius: var(--radius);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
   color: var(--text-muted);
+  font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
+  transition: background 0.2s var(--ease), color 0.2s var(--ease);
 }
 .nav-link:hover {
-  background: var(--bg-hover);
   color: var(--text);
   text-decoration: none;
 }
 .nav-link.active {
-  background: var(--bg-active);
+  background: rgba(0, 0, 0, 0.06);
   color: var(--text);
+}
+
+.topbar-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 
 /* 상단 오른쪽: 이름 · 비밀번호 변경 · 로그아웃 */
@@ -71,22 +94,33 @@
   white-space: nowrap;
 }
 .topbar-name {
-  margin-right: 6px;
+  margin-right: var(--space-2);
+  font-size: 14px;
   font-weight: 600;
 }
 
+/* 상단 메뉴 높이만큼 내용을 내려 둠 (스크롤하면 메뉴 아래로 지나감) */
 .app-main {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  padding-top: var(--topbar-height);
+  scroll-padding-top: var(--topbar-height);
+  /* 모든 화면: 연회색 바탕 위에 흰 카드(표 상자·카드·필터) */
+  background: var(--bg-subtle);
+}
+@media print {
+  .app-main {
+    padding-top: 0;
+  }
 }
 .page {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 20px var(--gutter) 40px;
+  padding: var(--space-7) var(--gutter) var(--space-8);
 }
 
-/* 관리 화면: 왼쪽 메뉴 + 내용 */
+/* 관리 화면: 왼쪽 메뉴(연회색 바탕에 바로) + 내용 */
 .admin {
   display: flex;
   min-height: 100%;
@@ -94,18 +128,19 @@
 .admin-nav {
   width: var(--sidebar-width);
   flex: none;
-  padding: 16px 8px;
-  border-right: 1px solid var(--border);
-  background: var(--bg-subtle);
+  padding: var(--space-6) var(--space-3);
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 .admin-nav-group {
-  padding: 12px 10px 4px;
-  font-size: 12px;
+  padding: var(--space-4) var(--space-3) var(--space-1);
+  font-size: var(--text-xs);
   font-weight: 600;
-  color: var(--text-faint);
+  color: var(--text-muted);
+}
+.admin-nav > :first-child > .admin-nav-group {
+  padding-top: 0;
 }
 .admin-nav .nav-link {
   width: 100%;
@@ -116,11 +151,20 @@
 }
 
 @media (max-width: 720px) {
-  :root {
-    --gutter: 16px;
-  }
+  /* 두 줄: 첫 줄은 제목과 계정 설정·로그아웃, 둘째 줄은 메뉴 (높이는 base.css 의 --topbar-height) */
   .topbar {
-    overflow-x: auto;
+    flex-wrap: wrap;
+    align-content: center;
+    row-gap: 4px;
+  }
+  .topbar-nav {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: space-between;
+    gap: 0;
+  }
+  .topbar-nav .nav-link {
+    padding: 0 var(--space-2);
   }
   .admin {
     flex-direction: column;

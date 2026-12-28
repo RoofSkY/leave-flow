@@ -62,7 +62,7 @@
 
 /* 잔여 현황·사용 현황: 소속마다 표 하나 */
 .report-group + .report-group {
-  margin-top: 24px;
+  margin-top: var(--space-7);
 }
 .report-group .section-title {
   break-after: avoid; /* 인쇄: 소속 이름만 쪽 끝에 남지 않게 */
@@ -99,7 +99,7 @@
 }
 .usage-table thead .usage-sticky {
   z-index: 2;
-  background: var(--bg-subtle);
+  background: var(--bg);
   vertical-align: middle;
 }
 .usage-table tbody tr:hover td.usage-sticky {

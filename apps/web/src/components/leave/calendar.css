@@ -1,10 +1,11 @@
-/* 달력 화면 (Notion Calendar 느낌): FullCalendar 기본 모양을 덮어씀 */
+/* 달력 화면: FullCalendar 기본 모양을 덮어씀. 연회색 바탕 위에 흰 달력 카드, 옆 패널은 바탕에 바로 */
 
 .lf-cal-page {
   position: relative;
   display: flex;
   height: 100%;
   min-height: 560px;
+  background: var(--bg-subtle);
 }
 
 .lf-cal-main {
@@ -12,20 +13,23 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  padding: 12px var(--gutter) 16px;
+  padding: var(--space-4) var(--space-5) var(--space-5);
 }
 
 .lf-cal-header {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
 }
+/* 이 화면의 핵심: 크게, 굵게, 자간은 약간 좁게 */
 .lf-cal-title {
-  margin: 0 4px;
-  font-size: 20px;
+  margin: 0 var(--space-3) 0 var(--space-1);
+  font-size: var(--text-title);
   font-weight: 700;
+  letter-spacing: var(--tracking-tight);
+  line-height: 1.2;
   white-space: nowrap;
 }
 /* 필터로 숨긴 휴가가 있음 (누르면 왼쪽 패널) */
@@ -108,7 +112,7 @@
   --fc-page-bg-color: var(--bg);
   --fc-neutral-bg-color: var(--bg-subtle);
   --fc-today-bg-color: transparent;
-  --fc-highlight-color: rgba(35, 131, 226, 0.12);
+  --fc-highlight-color: rgba(0, 113, 227, 0.12);
   --fc-now-indicator-color: var(--danger);
   --fc-event-bg-color: transparent;
   --fc-event-border-color: transparent;
@@ -116,9 +120,11 @@
   --fc-small-font-size: 12px;
   font-size: 13px;
 }
+/* 흰 카드: 모서리 18px, 바깥 테두리는 칸 선과 같은 옅은 선 하나 */
 .lf-cal-body .fc .fc-scrollgrid {
   border-radius: var(--radius-lg);
   overflow: hidden;
+  background: var(--bg);
 }
 
 /* 요일 머리 */
@@ -129,10 +135,10 @@
 }
 .lf-cal-body .fc .fc-col-header-cell-cushion {
   display: block;
-  padding: 6px 4px;
+  padding: var(--space-2) var(--space-1);
   color: var(--text-muted);
   font-weight: 500;
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-decoration: none;
 }
 .lf-cal-body .fc .fc-day-sun .lf-dow {
@@ -184,11 +190,9 @@
   height: 22px;
   padding: 0 4px;
   border-radius: 11px;
-  color: color-mix(in srgb, var(--text) 60%, var(--text-muted));
-  font-size: 13px;
+  color: var(--text);
+  font-size: var(--text-sm);
   font-weight: 500;
-  /* 맑은 고딕은 보통·굵게 두 단계뿐이라 font-weight 대신 얇은 테두리로 아주 약간 굵게 */
-  -webkit-text-stroke: 0.3px currentColor;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -205,7 +209,7 @@
 }
 /* 오늘: 축소판과 같은 빨간 둥근 네모 */
 .lf-cal-body .lf-day-num.is-today {
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   background: var(--danger);
   color: var(--text-on-accent);
   font-weight: 600;
@@ -510,13 +514,14 @@ button.lf-yday.is-today:hover {
 }
 
 /* ---------- 옆 패널: 왼쪽 축소판·필터, 오른쪽 단축키·부재자 ---------- */
+/* 옆 패널은 연회색 바탕에 바로 (구분선 없이 흰 달력 카드로 나뉨) */
 .lf-side {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  padding: 14px 14px 20px;
-  background: var(--bg);
+  gap: var(--space-6);
+  padding: var(--space-4) var(--space-4) var(--space-5);
+  background: var(--bg-subtle);
   overflow-y: auto;
 }
 .lf-side.is-left {
@@ -524,15 +529,16 @@ button.lf-yday.is-today:hover {
   position: relative;
   z-index: 16;
   width: 248px;
-  border-right: 1px solid var(--border);
+  padding-right: var(--space-2);
 }
 .lf-side.is-right {
   width: 280px;
-  border-left: 1px solid var(--border);
+  padding-left: var(--space-2);
 }
 .lf-side-title {
-  margin-bottom: 8px;
-  font-size: 15px;
+  margin-bottom: var(--space-2);
+  font-size: var(--text-lg);
+  font-weight: 600;
 }
 /* 좁은 화면에서 겹쳐 띄울 때만 */
 .lf-side-close {
@@ -750,11 +756,11 @@ button.lf-yday.is-today:hover {
   left: 248px;
   z-index: 15;
   width: 300px;
-  gap: 12px;
-  border-right: 1px solid var(--border);
+  gap: var(--space-3);
+  padding-right: var(--space-4);
   background: var(--bg-subtle);
   box-shadow: var(--shadow-lg);
-  animation: lf-list-in 0.2s ease-out;
+  animation: lf-list-in 0.24s var(--ease);
 }
 .lf-side.is-list.is-closing {
   animation: lf-list-out 0.16s ease-in forwards;
@@ -808,18 +814,16 @@ button.lf-yday.is-today:hover {
   flex-direction: column;
   gap: 8px;
   width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
+  padding: var(--space-3) var(--space-4);
+  border: 0;
   border-radius: var(--radius-lg);
   background: var(--bg);
-  box-shadow: var(--shadow-sm);
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 .lf-card:hover {
-  border-color: var(--border-strong);
   background: var(--bg-hover);
 }
 .lf-card-period {
@@ -881,7 +885,7 @@ button.lf-yday.is-today:hover {
   height: 22px;
   padding: 0 6px;
   border-radius: var(--radius-sm);
-  background: var(--bg-hover);
+  background: var(--bg);
   color: var(--text-muted);
   font-family: var(--font);
   font-size: 12px;
@@ -971,10 +975,14 @@ button.lf-yday.is-today:hover {
     box-shadow: var(--shadow-lg);
   }
   .lf-side.is-left {
+    position: absolute;
     left: 0;
+    z-index: 20;
+    padding-right: var(--space-4);
   }
   .lf-side.is-right {
     right: 0;
+    padding-left: var(--space-4);
   }
   .lf-side-close {
     display: inline-flex;

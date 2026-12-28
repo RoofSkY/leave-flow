@@ -1,14 +1,17 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, NavLink, Outlet } from "react-router";
 import { AccountModal } from "../components/auth/AuthPages.tsx";
 import { Button, EmptyState } from "../components/ui/index.tsx";
 import { useLogout, useMe } from "../lib/auth.tsx";
+import { useScrollReveal } from "../lib/reveal.ts";
 import "./layout.css";
 
 export function AppLayout() {
   const me = useMe();
   const logout = useLogout();
   const [editingAccount, setEditingAccount] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+  useScrollReveal(mainRef);
   return (
     <div className="app">
       <header className="topbar">
@@ -16,7 +19,7 @@ export function AppLayout() {
           <span className="brand-mark" aria-hidden />
           휴가원 관리
         </Link>
-        <nav className="row" style={{ gap: 2 }}>
+        <nav className="topbar-nav">
           <NavLink to="/calendar" className="nav-link">
             달력
           </NavLink>
@@ -46,7 +49,7 @@ export function AppLayout() {
         </div>
       </header>
       {editingAccount && <AccountModal onClose={() => setEditingAccount(false)} />}
-      <main className="app-main">
+      <main className="app-main" ref={mainRef}>
         <Outlet />
       </main>
     </div>

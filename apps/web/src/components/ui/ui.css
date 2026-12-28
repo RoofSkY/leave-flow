@@ -1,22 +1,22 @@
 /* 공통 UI 요소 */
 
-/* 버튼 */
+/* 버튼: 알약형 */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 12px;
+  height: 34px;
+  padding: 0 var(--space-4);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--text);
   font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.12s, border-color 0.12s;
+  transition: background 0.2s var(--ease), border-color 0.2s var(--ease);
 }
 .btn:hover:not(:disabled) {
   background: var(--bg-hover);
@@ -48,16 +48,16 @@
   background: transparent;
 }
 .btn-sm {
-  height: 26px;
-  padding: 0 8px;
+  height: 28px;
+  padding: 0 var(--space-3);
   font-size: 13px;
 }
 .btn-icon {
-  width: 32px;
+  width: 34px;
   padding: 0;
 }
 .btn-sm.btn-icon {
-  width: 26px;
+  width: 28px;
 }
 
 /* 입력 */
@@ -88,7 +88,7 @@
 .select,
 .textarea {
   width: 100%;
-  min-height: 32px;
+  min-height: 34px;
   padding: 5px 9px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
@@ -148,7 +148,7 @@
   gap: 4px;
   height: 20px;
   padding: 0 7px;
-  border-radius: 10px;
+  border-radius: var(--radius-pill);
   background: var(--bg-hover);
   color: var(--text-muted);
   font-size: 12px;
@@ -183,10 +183,10 @@
 .callout {
   display: flex;
   gap: 8px;
-  padding: 10px 12px;
+  padding: var(--space-3) var(--space-4);
   border-radius: var(--radius);
-  background: var(--bg-subtle);
-  font-size: 13px;
+  background: var(--fill);
+  font-size: var(--text-sm);
 }
 .callout-warning {
   background: var(--warning-soft);
@@ -204,28 +204,42 @@
 /* 표 */
 .table-wrap {
   overflow-x: auto;
-  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+  background: var(--bg);
 }
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .table th,
 .table td {
-  padding: 8px 12px;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--border);
   text-align: left;
   vertical-align: middle;
 }
+/* 카드 둥근 모서리에 맞춰 양 끝 칸은 조금 더 안쪽으로 */
+.table th:first-child,
+.table td:first-child {
+  padding-left: 20px;
+}
+.table th:last-child,
+.table td:last-child {
+  padding-right: 20px;
+}
 .table th {
-  background: var(--bg-subtle);
+  background: var(--bg);
   color: var(--text-muted);
   font-weight: 500;
   white-space: nowrap;
 }
-.table tr:last-child td {
+.table thead th {
+  font-size: var(--text-xs);
+}
+/* 마지막 줄 아래 선은 카드 모서리에 비치므로 지움 (잔여 현황처럼 줄 머리가 th 인 표도) */
+.table tr:last-child td,
+.table tbody tr:last-child th {
   border-bottom: none;
 }
 .table tbody tr:hover td {
@@ -248,7 +262,7 @@
   align-items: flex-start;
   justify-content: center;
   padding: 6vh 16px 16px;
-  background: rgba(15, 15, 15, 0.32);
+  background: rgba(0, 0, 0, 0.28);
   overflow-y: auto;
 }
 .modal {
@@ -270,22 +284,22 @@
 .modal-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 14px 16px 10px;
+  gap: var(--space-2);
+  padding: var(--space-5) var(--space-5) var(--space-3);
 }
 .modal-title {
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 .modal-body {
-  padding: 4px 16px 16px;
+  padding: var(--space-1) var(--space-5) var(--space-5);
   overflow-y: auto;
 }
 .modal-footer {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 16px;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
   border-top: 1px solid var(--border);
 }
 
@@ -301,8 +315,8 @@
   max-width: min(420px, calc(100vw - 32px));
 }
 .toast {
-  padding: 10px 14px;
-  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+  border-radius: 14px;
   background: var(--text);
   color: var(--bg);
   box-shadow: var(--shadow-lg);
@@ -321,8 +335,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 40px 16px;
+  gap: var(--space-2);
+  padding: var(--space-7) var(--space-4);
   color: var(--text-muted);
   text-align: center;
 }
@@ -336,18 +350,19 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 12px;
-  margin-bottom: 16px;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-6);
 }
 .page-title {
-  font-size: 20px;
+  font-size: var(--text-title);
   font-weight: 700;
+  line-height: 1.2;
 }
 .page-desc {
   width: 100%;
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .spinner {
@@ -365,13 +380,12 @@
 }
 
 .card {
-  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 16px;
+  padding: var(--space-5);
   background: var(--bg);
 }
 .section-title {
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 600;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-3);
 }

@@ -11,12 +11,12 @@
   min-width: 38px;
   padding: 0 10px;
   border: 1px solid var(--border-strong);
-  border-radius: 15px;
+  border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--text-muted);
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.12s, border-color 0.12s, color 0.12s;
+  transition: background 0.2s var(--ease), border-color 0.2s var(--ease), color 0.2s var(--ease);
 }
 .chip:hover {
   background: var(--bg-hover);
@@ -118,20 +118,33 @@
   width: 60px;
 }
 
-/* 잔여 요약 */
+/* 좁은 화면: 첫 줄은 종류와 ✕, 둘째 줄은 양 */
+@media (max-width: 560px) {
+  .grant-item-row {
+    flex-wrap: wrap;
+  }
+  .grant-item-type {
+    flex-basis: calc(100% - 44px);
+  }
+  .grant-item-row .amount-input {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
+/* 잔여 요약 (부여 내역 화면, 연회색 바탕 위 흰 카드) */
 .balance-summary {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 8px;
+  gap: var(--space-3);
 }
 .balance-card {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-subtle);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
   min-width: 0;
 }
 .balance-card-name {
@@ -176,7 +189,7 @@
   gap: 12px;
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 .check-row {
   display: flex;

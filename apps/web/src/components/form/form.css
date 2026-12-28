@@ -211,7 +211,7 @@
   height: 26px;
   padding: 0 10px;
   border: 1px solid var(--border-strong);
-  border-radius: 13px;
+  border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--text-muted);
   font-size: 12px;
@@ -281,7 +281,7 @@
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  border-radius: 9px;
+  border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--text-on-accent);
   font-size: 12px;
@@ -331,21 +331,20 @@
   width: 28px;
 }
 
-/* 칩 필터 (ChipFilter: 휴가원 목록·잔여 현황·시간외근무): 줄마다 제목 + 칩, 묶음 사이 구분선 */
+/* 칩 필터 (ChipFilter: 휴가원 목록·잔여 현황·시간외근무): 흰 카드, 줄마다 제목 + 칩, 묶음 사이 구분선 */
 .lf-filter-panel {
   display: flex;
   flex-direction: column;
-  margin-bottom: 12px;
-  padding: 4px 16px;
-  border: 1px solid var(--border);
+  margin-bottom: var(--space-4);
+  padding: var(--space-1) var(--space-5);
   border-radius: var(--radius-lg);
   background: var(--bg);
 }
 .lf-filter-section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 0;
+  gap: var(--space-3);
+  padding: var(--space-4) 0;
 }
 .lf-filter-section + .lf-filter-section {
   border-top: 1px solid var(--border);
@@ -378,11 +377,11 @@
   height: 30px;
   padding: 0 12px;
   border: 1px solid var(--border-strong);
-  border-radius: 15px;
+  border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 button.lf-chip {
@@ -403,7 +402,7 @@ button.lf-chip.is-on:hover {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-4);
 }
 .lf-filter-reset,
 .lf-chip-x {
@@ -441,6 +440,7 @@ button.lf-chip.is-on:hover {
 }
 .lf-filter-range {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }

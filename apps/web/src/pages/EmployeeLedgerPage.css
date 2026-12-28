@@ -4,24 +4,24 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 10px;
-  margin-bottom: 16px;
+  margin-bottom: var(--space-5);
 }
 .ledger-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 8px;
-  margin-bottom: 16px;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
 }
-/* 종류 고르기 (잔여 요약 카드 모양) */
+/* 종류 고르기 (잔여 요약 카드 모양, 연회색 바탕 위 흰 카드) */
 .ledger-card {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-subtle);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background: var(--bg);
   color: var(--text);
   font: inherit;
   text-align: left;

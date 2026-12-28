@@ -1,48 +1,120 @@
-/* Notion Calendar 느낌의 차분한 밝은 테마. 색은 모두 토큰으로만 사용. */
+/*
+ * 애플 사이트 느낌의 밝은 테마: 흰색·연회색 바탕, 진회색 글자, 강조는 파란색 하나.
+ * 색·글꼴·간격·모서리·그림자는 모두 이 토큰으로만 사용.
+ * 빨강(삭제·공휴일·오늘)·주황(경고)·초록(완료)·직원 색은 뜻을 전하는 색이라 남김.
+ */
+
+/*
+ * Pretendard (pretendard 패키지, OFL). 한글 글자 범위에만 쓰는 이름을 따로 두어 맨 앞에 놓음:
+ * 한글은 늘 Pretendard, 영문·숫자는 -apple-system(Mac은 SF) → 없으면(Windows) Pretendard.
+ * 두 이름이 같은 파일이라 한 번만 내려받음
+ */
+@font-face {
+  font-family: "Pretendard Hangul";
+  font-weight: 45 920;
+  font-style: normal;
+  font-display: swap;
+  src: url("pretendard/dist/web/variable/woff2/PretendardVariable.woff2") format("woff2");
+  unicode-range: U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7A3, U+D7B0-D7FF;
+}
+@font-face {
+  font-family: "Pretendard Variable";
+  font-weight: 45 920;
+  font-style: normal;
+  font-display: swap;
+  src: url("pretendard/dist/web/variable/woff2/PretendardVariable.woff2") format("woff2");
+}
+
 :root {
-  --font: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "맑은 고딕", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font: "Pretendard Hangul", -apple-system, BlinkMacSystemFont, "Pretendard Variable", "Apple SD Gothic Neo",
+    "Malgun Gothic", "맑은 고딕", system-ui, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
 
+  /* 바탕 */
   --bg: #ffffff;
-  --bg-subtle: #f7f7f5;
-  --bg-hover: #efefed;
-  --bg-active: #e8e8e6;
-  --bg-weekend: #f2f2f0;
-  --bg-holiday: #fdf3f2;
-  --border: #e9e9e7;
-  --border-strong: #d9d9d6;
+  --bg-subtle: #f5f5f7;
+  --bg-hover: #ebebef;
+  --bg-active: #e3e3e8;
+  /* 흰 바탕·연회색 바탕 어디서나 보이는 옅은 채움 (알림 상자 등) */
+  --fill: rgba(0, 0, 0, 0.04);
+  /* 주말 칸: 흰 카드 위에서도 보이게 바탕보다 한 단계 진하게 */
+  --bg-weekend: #f2f2f5;
+  --bg-holiday: #fff1f0;
+  /* 상단 메뉴: 얇은 반투명 + 블러 */
+  --bg-bar: rgba(251, 251, 253, 0.8);
+  --border: #e8e8ed;
+  --border-strong: #d2d2d7;
 
-  --text: #37352f;
-  --text-muted: #787774;
-  --text-faint: #a5a29d;
+  /* 글자 (흰 바탕 명암비: 기본 17:1, 흐림 5.1:1, 더 흐림 3.6:1) */
+  --text: #1d1d1f;
+  --text-muted: #6e6e73;
+  --text-faint: #86868b;
   --text-on-accent: #ffffff;
 
-  --accent: #2383e2;
-  --accent-hover: #1a6fc4;
-  --accent-soft: #e7f1fb;
+  /* 강조: 파란색 하나 (흰 글자 4.7:1) */
+  --accent: #0071e3;
+  --accent-hover: #0066cc;
+  --accent-soft: #e6f1fc;
 
-  --danger: #d44c47;
-  --danger-hover: #b93d38;
-  --danger-soft: #fbeceb;
-  --warning: #b8740b;
-  --warning-soft: #fbf3e2;
-  --success: #448361;
-  --success-soft: #edf3ec;
-  --holiday: #d44c47;
-  --saturday: #2f6fc0;
+  /* 뜻을 전하는 색 */
+  --danger: #d70015;
+  --danger-hover: #b80012;
+  --danger-soft: #fdeced;
+  --warning: #b64400;
+  --warning-soft: #fdf1e6;
+  --success: #1f7a35;
+  --success-soft: #e9f5ec;
+  --holiday: #d70015;
+  --saturday: #0071e3;
 
-  --radius-sm: 4px;
-  --radius: 6px;
-  --radius-lg: 10px;
-  --shadow-sm: 0 1px 2px rgba(15, 15, 15, 0.06);
-  --shadow: 0 4px 12px rgba(15, 15, 15, 0.08), 0 0 0 1px rgba(15, 15, 15, 0.04);
-  --shadow-lg: 0 12px 32px rgba(15, 15, 15, 0.14), 0 0 0 1px rgba(15, 15, 15, 0.05);
+  /* 글자 크기 */
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 21px;
+  --text-title: 32px;
+  /* 제목 자간: 약간 좁게 */
+  --tracking-tight: -0.022em;
 
-  --topbar-height: 48px;
+  /* 간격 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  /* 모서리: 작은 것 · 입력칸·메뉴 줄 · 카드·표 상자·창 · 알약형 버튼·칩 */
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 18px;
+  --radius-pill: 980px;
+
+  /* 그림자: 카드에는 쓰지 않음. 떠 있는 창(대화상자·메뉴·알림)만 아주 옅게 */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.04);
+
+  /* 움직임 */
+  --ease: cubic-bezier(0.28, 0.11, 0.32, 1);
+
+  --topbar-height: 44px;
   --sidebar-width: 220px;
-  --gutter: 20px;
+  --gutter: 24px;
 
   color-scheme: light;
+}
+
+/* 좁은 화면 (토큰을 정한 이 파일에 두어야 덮어씀) */
+@media (max-width: 720px) {
+  :root {
+    --topbar-height: 80px;
+    --gutter: 16px;
+    --text-title: 26px;
+  }
 }
 
 *,
@@ -62,7 +134,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   /* 한국어 문장이 낱말 중간에서 줄바꿈되지 않게 */
@@ -93,6 +165,7 @@ h4 {
   margin: 0;
   font-weight: 600;
   line-height: 1.3;
+  letter-spacing: var(--tracking-tight);
 }
 
 button,
@@ -139,4 +212,36 @@ textarea {
 }
 .spacer {
   flex: 1;
+}
+
+/* 스크롤해서 처음 들어오는 표 상자·카드: 한 번만 부드럽게 (lib/reveal.ts) */
+.lf-reveal {
+  opacity: 0;
+  transform: translateY(16px);
+}
+.lf-reveal.is-revealed {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.6s var(--ease),
+    transform 0.6s var(--ease);
+}
+/* 인쇄: 아직 나타나지 않은 것도 그대로 찍히게 */
+@media print {
+  .lf-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+/* 움직임 줄이기: 모든 움직임을 끔 (불러오는 중 표시는 그대로) */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.spinner),
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

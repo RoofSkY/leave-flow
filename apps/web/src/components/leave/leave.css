@@ -175,18 +175,19 @@
 .lf-item-type {
   width: 180px;
 }
+/* 종일·오전·오후: 알약형 묶음 버튼 */
 .lf-quick {
   display: inline-flex;
   gap: 2px;
   padding: 2px;
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   background: var(--bg-hover);
 }
 .lf-quick button {
   height: 26px;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-muted);
   font-size: 13px;

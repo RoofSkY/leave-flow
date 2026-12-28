@@ -1,14 +1,14 @@
 /* 관리 > 백업·업데이트 */
 
 .system-restart {
-  margin-bottom: 16px;
+  margin-bottom: var(--space-5);
 }
 
 .system-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 16px;
-  margin-bottom: 24px;
+  gap: var(--space-5);
+  margin-bottom: var(--space-6);
 }
 
 .system-card {

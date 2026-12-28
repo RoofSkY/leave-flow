@@ -5,20 +5,24 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 12px;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-4);
 }
+/* 일반·사회복무요원·시상: 알약형 묶음 버튼 (좁은 화면에선 옆으로 밀어 봄) */
 .ot-tabs {
   display: inline-flex;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: 2px;
   padding: 2px;
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   background: var(--bg-hover);
 }
 .ot-tab {
-  height: 28px;
-  padding: 0 12px;
+  height: 30px;
+  padding: 0 14px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-muted);
   font-weight: 500;
