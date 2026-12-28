@@ -1,10 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { dayMinutesOf, formatLeaveMinutes, formatPeriod, needsReprint, type LeaveRequest } from "@leave-flow/shared";
+import { dayMinutesOf, formatDotDate, formatLeaveMinutes, needsReprint, type LeaveRequest } from "@leave-flow/shared";
 import { memo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { LeaveDetailModal } from "../components/leave/LeaveDetailModal.tsx";
 import { LeaveEditor, type EditorTarget } from "../components/leave/LeaveEditor.tsx";
-import { LeaveListFilter, PRINT_FILTERS, printMatches } from "../components/leave/LeaveListFilter.tsx";
+import {
+  LeaveListFilter,
+  PRINT_FILTERS,
+  printFiltersFromParams,
+  printMatches,
+} from "../components/leave/LeaveListFilter.tsx";
 import { ReprintBadge } from "../components/leave/ReprintBadge.tsx";
 import { requestPeriods, useLeaveRequests, type LeaveListStatus } from "../components/leave/leaveQueries.ts";
 import {
@@ -24,7 +29,7 @@ import {
   Spinner,
 } from "../components/ui/index.tsx";
 import { FilterButton, usePeriodParams } from "../components/form/ChipFilter.tsx";
-import { currentYear, formatDateKo, formatTimestamp } from "../lib/format.ts";
+import { formatDateList, formatRangeList, formatTimestamp } from "../lib/format.ts";
 import { qk, useLeaveTypes } from "../lib/queries.ts";
 import { useRememberedParams } from "../lib/savedFilters.ts";
 import "../components/leave/leave.css";
@@ -37,11 +42,9 @@ function totalText(r: LeaveRequest): string {
 /** 목록 한 줄. 상세 창을 여닫아도 다시 그리지 않게 memo (휴가원 객체는 다시 불러와도 바뀌지 않으면 그대로) */
 const LeaveListRow = memo(function LeaveListRow({
   r,
-  thisYear,
   onOpen,
 }: {
   r: LeaveRequest;
-  thisYear: number;
   onOpen: (id: number) => void;
 }) {
   return (
@@ -59,7 +62,6 @@ const LeaveListRow = memo(function LeaveListRow({
           <ColorDot color={r.color} />
           {r.employeeName}
         </button>
-        {r.department && <span className="lf-list-dept">{r.department}</span>}
         {r.employeeDeleted && <span className="lf-list-dept">삭제된 직원</span>}
       </td>
       <td>
@@ -67,7 +69,7 @@ const LeaveListRow = memo(function LeaveListRow({
           {requestPeriods(r).map((p) => (
             <li key={p.key}>
               <span className="lf-list-type">{p.typeName}</span>
-              {formatPeriod(p.startAt, p.endAt)}
+              {formatRangeList(p.startAt, p.endAt)}
             </li>
           ))}
         </ul>
@@ -82,7 +84,7 @@ const LeaveListRow = memo(function LeaveListRow({
         )}
       </td>
       <td>{r.status === "active" ? <Badge tone="accent">신청</Badge> : <Badge tone="danger">취소됨</Badge>}</td>
-      <td className="nowrap">{formatDateKo(r.appliedOn, r.appliedOn.slice(0, 4) !== String(thisYear))}</td>
+      <td className="nowrap">{formatDateList(r.appliedOn)}</td>
       <td className="nowrap">
         {r.lastPrintedAt ? formatTimestamp(r.lastPrintedAt) : <span className="faint">출력 안 함</span>}
         {(needsReprint(r) || r.printChanged) && (
@@ -100,16 +102,15 @@ export function LeaveListPage() {
   const [params, setParams] = useSearchParams();
   // 조회 기간 말고는 계정마다 기억
   useRememberedParams("leaveList", ["dept", "cat", "emp", "type", "status", "print"], params, setParams);
-  const thisYear = currentYear();
   // 조회 기간: 기본은 올해 전체
   const period = usePeriodParams(params, setParams);
   const { from, to } = period;
   const filter = filterFromParams(params);
   const statusParam = params.get("status");
-  // 신청 상태: 기본은 고르지 않음 = 신청·취소 모두
-  const status: LeaveListStatus = statusParam === "active" || statusParam === "cancelled" ? statusParam : "all";
+  // 신청 상태: 기본은 취소된 것을 숨김 (시간외근무 목록과 같음)
+  const status: LeaveListStatus = statusParam === "all" || statusParam === "cancelled" ? statusParam : "active";
   // 출력 상태(?print=, 여러 번): 고른 것 중 하나라도 맞으면 보임. 없으면 전체
-  const printFilters = PRINT_FILTERS.filter((f) => params.getAll("print").includes(f));
+  const printFilters = printFiltersFromParams(params, PRINT_FILTERS);
   // 휴가 종류(?type=, 여러 번): 휴가원 안에 고른 종류 항목이 하나라도 있으면 보임
   const typeIds = params
     .getAll("type")
@@ -166,7 +167,7 @@ export function LeaveListPage() {
     filter.categories.length +
     filter.employeeIds.length +
     typeIds.length +
-    (status !== "all" ? 1 : 0) +
+    (status !== "active" ? 1 : 0) +
     printFilters.length +
     period.picked.length;
 
@@ -184,7 +185,10 @@ export function LeaveListPage() {
 
       <div className="lf-list-filters">
         <FilterButton count={filterCount} open={filterOpen} onToggle={() => setFilterOpen((v) => !v)} />
-        {list.data && <span className="lf-list-count muted">{rows.length}건</span>}
+        <span className="lf-list-count muted">
+          조회 기간 {formatDotDate(from)} ~ {formatDotDate(to)}
+          {list.data && ` · ${rows.length}건`}
+        </span>
         {list.isFetching && !list.isPending && <span className="spinner" aria-label="불러오는 중" />}
       </div>
       <LeaveListFilter
@@ -195,7 +199,7 @@ export function LeaveListPage() {
         typeIds={typeIds}
         onTypeIdsChange={setTypeIds}
         status={status}
-        onStatusChange={(v) => setParam("status", v === "all" ? null : v)}
+        onStatusChange={(v) => setParam("status", v === "active" ? null : v)}
         printFilters={printFilters}
         onPrintFiltersChange={(fs) => setMulti("print", fs)}
         period={period}
@@ -232,7 +236,7 @@ export function LeaveListPage() {
             </thead>
             <tbody>
               {rows.map((r) => (
-                <LeaveListRow key={r.id} r={r} thisYear={thisYear} onOpen={setDetailId} />
+                <LeaveListRow key={r.id} r={r} onOpen={setDetailId} />
               ))}
             </tbody>
           </table>

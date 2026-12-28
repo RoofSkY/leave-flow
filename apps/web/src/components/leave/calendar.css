@@ -28,6 +28,20 @@
   font-weight: 700;
   white-space: nowrap;
 }
+/* 필터로 숨긴 휴가가 있음 (누르면 왼쪽 패널) */
+.lf-cal-hidden {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  cursor: pointer;
+}
+/* 휴대폰 너비: 제목 줄에 자리가 없어 둘째 줄 끝으로 */
+@media (max-width: 480px) {
+  .lf-cal-hidden {
+    order: 1;
+    margin-left: auto;
+  }
+}
 .lf-cal-spinner {
   width: 14px;
   height: 14px;
@@ -268,6 +282,19 @@
   font-weight: 600;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+/* 좁은 화면: 칸이 좁아 이름만 */
+@media (max-width: 720px) {
+  .lf-cal-body .fc .fc-daygrid-event {
+    margin: 1px 1px 0;
+  }
+  .lf-ev {
+    padding: 1px 3px;
+  }
+  .lf-ev-tag,
+  .lf-ev-type {
+    display: none;
+  }
 }
 .lf-cal-body .fc-event:hover .lf-ev {
   filter: brightness(0.96);

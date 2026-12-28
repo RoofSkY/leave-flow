@@ -12,7 +12,19 @@ import {
 import { api, errorMessage } from "../../lib/api.ts";
 import { invalidateLeaveData, useCategories, useDepartments, useEmployees } from "../../lib/queries.ts";
 import { DateInput, EmployeeMultiSelect } from "../form/index.tsx";
-import { Button, Callout, Checkbox, ErrorText, Field, Modal, Select, Spinner, TextInput, useToast } from "../ui/index.tsx";
+import {
+  Button,
+  Callout,
+  Checkbox,
+  ErrorText,
+  Field,
+  Modal,
+  Select,
+  Spinner,
+  TextInput,
+  useGuardedClose,
+  useToast,
+} from "../ui/index.tsx";
 import { apiFieldErrors, checkInput, type FieldErrors } from "./formErrors.ts";
 import { BALANCE_MODE_LABELS } from "./labels.ts";
 import "./masters.css";
@@ -119,6 +131,8 @@ export function LeaveTypeFormModal({
     },
   });
 
+  const requestClose = useGuardedClose(form, onClose, save.isPending);
+
   const submit = () => {
     const r = checkInput(leaveTypeInput, form);
     if (!r.ok) {
@@ -133,10 +147,12 @@ export function LeaveTypeFormModal({
     <Modal
       open
       title={leaveType ? "휴가 종류 수정" : "휴가 종류 추가"}
-      onClose={onClose}
+      onClose={requestClose}
       footer={
         <>
-          <Button onClick={onClose}>취소</Button>
+          <Button onClick={requestClose} disabled={save.isPending}>
+            닫기
+          </Button>
           <Button variant="primary" type="submit" form={formId} disabled={save.isPending}>
             {save.isPending ? "저장 중…" : "저장"}
           </Button>

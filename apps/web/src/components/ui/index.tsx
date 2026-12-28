@@ -283,8 +283,11 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
         closeOnOverlay
         footer={
           <>
-            <Button onClick={() => close(false)}>{state?.cancelLabel ?? "취소"}</Button>
-            <Button variant={state?.danger ? "danger" : "primary"} onClick={() => close(true)} autoFocus>
+            {/* 위험한 작업은 Enter 를 잘못 눌러 실행되지 않게 닫는 버튼을 먼저 고름 */}
+            <Button onClick={() => close(false)} autoFocus={state?.danger}>
+              {state?.cancelLabel ?? "취소"}
+            </Button>
+            <Button variant={state?.danger ? "danger" : "primary"} onClick={() => close(true)} autoFocus={!state?.danger}>
               {state?.confirmLabel ?? "확인"}
             </Button>
           </>
@@ -301,6 +304,33 @@ export function useConfirm(): ConfirmFn {
   const fn = useContext(ConfirmContext);
   if (!fn) throw new Error("ConfirmProvider 안에서 사용하세요.");
   return fn;
+}
+
+/**
+ * 입력 창 닫기 (닫기·✕·Esc): value 가 창을 열 때와 다르면 저장하지 않고 닫을지 물어봄. 저장하는 중(busy)에는 닫지 않음.
+ * value 에는 사용자가 넣은 값만 (JSON 으로 비교)
+ */
+export function useGuardedClose(value: unknown, onClose: () => void, busy = false): () => Promise<void> {
+  const confirm = useConfirm();
+  const json = JSON.stringify(value);
+  const [opened] = useState(json);
+  const asking = useRef(false);
+  return async () => {
+    if (asking.current || busy) return;
+    if (json !== opened) {
+      asking.current = true;
+      const ok = await confirm({
+        title: "작성 중인 내용이 있습니다",
+        message: "저장하지 않고 닫을까요?",
+        confirmLabel: "닫기",
+        cancelLabel: "계속 작성",
+        danger: true,
+      });
+      asking.current = false;
+      if (!ok) return;
+    }
+    onClose();
+  };
 }
 
 /* ---------- 토스트 ---------- */

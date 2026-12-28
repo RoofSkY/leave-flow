@@ -1,7 +1,7 @@
 import { needsReprint, type OvertimeKind, type OvertimeRequest } from "@leave-flow/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useEffect, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router";
 import {
   Chip,
   ChipRow,
@@ -17,6 +17,7 @@ import {
 import {
   PRINT_FILTERS,
   PRINT_OPTIONS,
+  printFiltersFromParams,
   printMatches,
   type PrintFilter,
 } from "../../components/leave/LeaveListFilter.tsx";
@@ -28,19 +29,22 @@ import {
   type EmployeeFilterValue,
 } from "../../components/form/EmployeeFilter.tsx";
 import { GeneralOvertimeEditor } from "../../components/overtime/GeneralOvertimeEditor.tsx";
+import {
+  OvertimeDetailModal,
+  OvertimeReprintBadge,
+  OvertimeStatusBadge,
+} from "../../components/overtime/OvertimeDetailModal.tsx";
 import { SoldierOvertimeEditor } from "../../components/overtime/SoldierOvertimeEditor.tsx";
 import { overtimeApi, useAccrualTypes, useOvertimeList } from "../../components/overtime/api.ts";
 import {
   KIND_LABEL,
   categoryText,
-  dotDate,
   targetAmount,
   targetDays,
   targetSummary,
 } from "../../components/overtime/labels.ts";
 import "../../components/overtime/overtime.css";
 import {
-  Badge,
   Button,
   Checkbox,
   EmptyState,
@@ -50,12 +54,15 @@ import {
   useConfirm,
   useToast,
 } from "../../components/ui/index.tsx";
-import { errorMessage } from "../../lib/api.ts";
-import { formatDateKo, formatRangeKo, formatTimestamp } from "../../lib/format.ts";
+import { ApiRequestError, errorMessage } from "../../lib/api.ts";
+import { formatDateList, formatRangeList, formatTimestamp } from "../../lib/format.ts";
 import { invalidateLeaveData } from "../../lib/queries.ts";
 import { useRememberedParams } from "../../lib/savedFilters.ts";
 
 const KINDS: OvertimeKind[] = ["general", "soldier", "award"];
+/** 출력 상태 칩: 신청서에는 휴가현황 바뀜이 없음 */
+const OT_PRINT_FILTERS = PRINT_FILTERS.filter((f) => f !== "changed");
+const OT_PRINT_OPTIONS = PRINT_OPTIONS.filter(([v]) => v !== "changed");
 
 /** 시간외근무 신청서 목록: 일반 / 사회복무요원 특별휴가 / 특별휴가(시상) */
 export function OvertimePage() {
@@ -69,7 +76,7 @@ export function OvertimePage() {
   const includeCancelled = params.get("cancelled") === "1";
   const filter = filterFromParams(params);
   // 출력 상태(?print=, 여러 번): 고른 것 중 하나라도 맞으면 보임 (휴가원 목록과 같은 규칙)
-  const printFilters = PRINT_FILTERS.filter((f) => params.getAll("print").includes(f));
+  const printFilters = printFiltersFromParams(params, OT_PRINT_FILTERS);
   const setParam = (key: string, value: string | null) =>
     setParams(
       (prev) => {
@@ -100,9 +107,14 @@ export function OvertimePage() {
   const qc = useQueryClient();
   const confirm = useConfirm();
   const toast = useToast();
-  const navigate = useNavigate();
   const [editing, setEditing] = useState<{ kind: OvertimeKind; request: OvertimeRequest | null } | null>(null);
+  /** 상세 창으로 연 신청서 */
+  const [detail, setDetail] = useState<OvertimeRequest | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const openEditor = (kind: OvertimeKind, request: OvertimeRequest | null) => {
+    setDetail(null);
+    setEditing({ kind, request });
+  };
 
   // 다른 화면(부여 내역·직원별 기록)에서 ?focus=신청서번호 로 오면 그 줄로 스크롤해 잠깐 강조. focus 는 한 번 쓰고 주소에서 지움
   const focusId = Number(params.get("focus")) || null;
@@ -133,39 +145,51 @@ export function OvertimePage() {
   const docLabel = (r: OvertimeRequest) =>
     r.kind === "general" ? `${targetSummary(r)} 시간외근무 신청서` : `${targetSummary(r)} ${KIND_LABEL[r.kind]} 신청서`;
 
-  const run = async (id: number, action: () => Promise<unknown>, done: string) => {
+  const run = async (id: number, action: () => Promise<OvertimeRequest>, done: string): Promise<boolean> => {
     setBusyId(id);
     try {
-      await action();
+      const after = await action();
+      // 상세 창도 바뀐 내용으로 (취소한 뒤 그 창에서 바로 복구할 수 있게)
+      setDetail((d) => (d?.id === id ? after : d));
       void invalidateLeaveData(qc);
       toast(done);
+      return true;
     } catch (err) {
+      // 다른 사람이 먼저 고친 경우 등: 다시 열면 최신 내용이 보이게
+      if (err instanceof ApiRequestError && err.status === 409) void invalidateLeaveData(qc);
       toast(errorMessage(err), "error");
+      return false;
     } finally {
       setBusyId(null);
     }
   };
 
   const cancel = async (r: OvertimeRequest) => {
-    const detail = accrualText(r);
+    const accrued = accrualText(r);
     const ok = await confirm({
       title: "신청서 취소",
-      message: r.accrued
-        ? `${docLabel(r)}를 취소합니다.\n적립된 휴가도 함께 회수됩니다.${detail ? `\n(${detail})` : ""}`
-        : `${docLabel(r)}를 취소합니다.`,
+      message: `${docLabel(r)}를 취소합니다.${
+        r.accrued ? `\n적립된 휴가도 함께 회수됩니다.${accrued ? `\n(${accrued})` : ""}` : ""
+      }\n\n기록은 남고, 목록에서 '취소된 것 포함'을 켜면 나중에 복구할 수 있습니다.`,
       confirmLabel: "신청서 취소",
       cancelLabel: "닫기",
       danger: true,
     });
     if (!ok) return;
-    await run(r.id, () => overtimeApi.cancel(r.id), r.accrued ? "취소했습니다. 적립된 휴가를 회수했습니다." : "취소했습니다.");
+    await run(
+      r.id,
+      () => overtimeApi.cancel(r.id),
+      `취소했습니다.${r.accrued ? " 적립된 휴가를 회수했습니다." : ""}${
+        includeCancelled ? "" : "\n목록에서 '취소된 것 포함'을 켜면 복구할 수 있습니다."
+      }`,
+    );
   };
 
   const restore = async (r: OvertimeRequest) => {
-    const detail = accrualText(r);
+    const accrued = accrualText(r);
     const ok = await confirm({
       title: "신청서 복구",
-      message: `${docLabel(r)}를 복구합니다.\n휴가가 다시 적립됩니다.${detail ? `\n(${detail})` : ""}`,
+      message: `${docLabel(r)}를 복구합니다.\n휴가가 다시 적립됩니다.${accrued ? `\n(${accrued})` : ""}`,
       confirmLabel: "복구",
       cancelLabel: "닫기",
     });
@@ -173,8 +197,12 @@ export function OvertimePage() {
     await run(r.id, () => overtimeApi.restore(r.id), "복구했습니다. 휴가를 다시 적립했습니다.");
   };
 
-  /** 저장한 신청서가 조회 기간 밖이면 (예: 1월 초에 작년 12월 근무 작성) 그 연도 전체로 옮겨 바로 보이게 */
-  const showSavedYear = (r: OvertimeRequest) => {
+  /**
+   * 저장한 뒤: 상세를 열어 바로 출력할 수 있게 (휴가원과 같게).
+   * 조회 기간 밖이면 (예: 1월 초에 작년 12월 근무 작성) 그 연도 전체로 옮겨 목록에도 보이게
+   */
+  const onSaved = (r: OvertimeRequest) => {
+    setDetail(r);
     const date = (r.kind === "general" ? r.workStartAt : r.paidOn)?.slice(0, 10);
     if (!date || (date >= period.from && date <= period.to)) return;
     const y = date.slice(0, 4);
@@ -189,7 +217,7 @@ export function OvertimePage() {
       r.targets.some((t) => matches(t.employeeId)) &&
       (printFilters.length === 0 || printFilters.some((f) => printMatches(r, f))),
   );
-  const printPicked = PRINT_OPTIONS.filter(([v]) => printFilters.includes(v)).map(([v, label]) => ({
+  const printPicked = OT_PRINT_OPTIONS.filter(([v]) => printFilters.includes(v)).map(([v, label]) => ({
     key: `p:${v}`,
     label,
     remove: () => setPrintFilters(printFilters.filter((x) => x !== v)),
@@ -200,10 +228,10 @@ export function OvertimePage() {
     <div className="page">
       <PageHeader
         title="시간외근무"
-        description="저장할 때 휴가가 적립됩니다. 부여일은 일반 시간외근무 = 근무일, 사회복무요원 특별휴가·특별휴가(시상) = 지급일자입니다."
+        description="줄을 누르면 상세 화면에서 수정·취소·복구·출력할 수 있습니다. 저장할 때 휴가가 적립됩니다. 부여일은 일반 시간외근무 = 근무일, 사회복무요원 특별휴가·특별휴가(시상) = 지급일자입니다."
         actions={
-          <Button variant="primary" onClick={() => setEditing({ kind, request: null })}>
-            + 새 신청서
+          <Button variant="primary" onClick={() => openEditor(kind, null)}>
+            신청서 작성
           </Button>
         }
       />
@@ -240,11 +268,11 @@ export function OvertimePage() {
         <FilterSection>{employeeChips.rows}</FilterSection>
         <FilterSection>
           <ChipRow label="출력 상태" empty="">
-            {PRINT_OPTIONS.map(([value, label]) => (
+            {OT_PRINT_OPTIONS.map(([value, label]) => (
               <Chip
                 key={value}
                 on={printFilters.includes(value)}
-                onClick={() => setPrintFilters(inOrder(PRINT_FILTERS, toggle(printFilters, value)))}
+                onClick={() => setPrintFilters(inOrder(OT_PRINT_FILTERS, toggle(printFilters, value)))}
               >
                 {label}
               </Chip>
@@ -277,7 +305,7 @@ export function OvertimePage() {
         <EmptyState title="조건에 맞는 신청서가 없습니다." />
       ) : rows.length === 0 ? (
         <EmptyState title={`조회 기간에 ${KIND_LABEL[kind]} 신청서가 없습니다.`}>
-          <Button onClick={() => setEditing({ kind, request: null })}>새 신청서 작성</Button>
+          <Button onClick={() => openEditor(kind, null)}>신청서 작성</Button>
         </EmptyState>
       ) : (
         <div className="table-wrap">
@@ -290,7 +318,6 @@ export function OvertimePage() {
                   <th>상세내용</th>
                   <th>상태</th>
                   <th>최근 출력</th>
-                  <th aria-label="작업" />
                 </tr>
               ) : (
                 <tr>
@@ -299,7 +326,6 @@ export function OvertimePage() {
                   <th>상세내용</th>
                   <th>상태</th>
                   <th>최근 출력</th>
-                  <th aria-label="작업" />
                 </tr>
               )}
             </thead>
@@ -312,11 +338,14 @@ export function OvertimePage() {
                     [r.status === "cancelled" && "cancelled", flashId === r.id && "is-focused"].filter(Boolean).join(" ") ||
                     undefined
                   }
+                  onClick={() => setDetail(r)}
                 >
                   {r.kind === "general" ? (
                     <>
                       <td className="ot-when-cell">
-                        {r.workStartAt && r.workEndAt ? formatRangeKo(r.workStartAt, r.workEndAt, true) : "-"}
+                        <OpenButton request={r} onOpen={setDetail}>
+                          {r.workStartAt && r.workEndAt ? formatRangeList(r.workStartAt, r.workEndAt) : "-"}
+                        </OpenButton>
                       </td>
                       <td className="ot-targets">
                         {r.targets.map((t) => (
@@ -329,7 +358,11 @@ export function OvertimePage() {
                     </>
                   ) : (
                     <>
-                      <td className="nowrap">{r.paidOn ? formatDateKo(r.paidOn, true) : "-"}</td>
+                      <td className="nowrap">
+                        <OpenButton request={r} onOpen={setDetail}>
+                          {r.paidOn ? formatDateList(r.paidOn) : "-"}
+                        </OpenButton>
+                      </td>
                       <td className="ot-targets">
                         {r.targets.map((t) => (
                           <div key={t.employeeId} className="nowrap">
@@ -349,48 +382,15 @@ export function OvertimePage() {
                     )}
                   </td>
                   <td>
-                    <StatusBadge request={r} />
+                    <OvertimeStatusBadge request={r} />
                   </td>
                   <td className="ot-printed-cell muted">
-                    {formatTimestamp(r.lastPrintedAt)}
+                    {r.lastPrintedAt ? formatTimestamp(r.lastPrintedAt) : <span className="faint">출력 안 함</span>}
                     {needsReprint(r) && (
                       <div>
-                        <Badge
-                          tone="warning"
-                          title="출력한 뒤에 수정·복구되어 출력한 종이와 내용이 다를 수 있습니다. 다시 출력해 결재를 받으세요."
-                        >
-                          다시 출력 필요
-                        </Badge>
+                        <OvertimeReprintBadge />
                       </div>
                     )}
-                  </td>
-                  <td>
-                    <div className="ot-row-actions">
-                      {r.targets.some((t) => t.employeeDeleted) ? (
-                        // 영구 삭제된 직원이 든 신청서는 보기·출력만 (서버와 같은 규칙)
-                        r.status === "active" && (
-                          <Button size="sm" onClick={() => navigate(`/print/overtime/${r.id}`)}>
-                            출력
-                          </Button>
-                        )
-                      ) : r.status === "active" ? (
-                        <>
-                          <Button size="sm" onClick={() => setEditing({ kind: r.kind, request: r })}>
-                            수정
-                          </Button>
-                          <Button size="sm" onClick={() => navigate(`/print/overtime/${r.id}`)}>
-                            출력
-                          </Button>
-                          <Button size="sm" variant="ghost" disabled={busyId === r.id} onClick={() => cancel(r)}>
-                            취소
-                          </Button>
-                        </>
-                      ) : (
-                        <Button size="sm" disabled={busyId === r.id} onClick={() => restore(r)}>
-                          복구
-                        </Button>
-                      )}
-                    </div>
                   </td>
                 </tr>
               ))}
@@ -400,34 +400,55 @@ export function OvertimePage() {
       )}
 
       {editing?.kind === "general" && (
-        <GeneralOvertimeEditor request={editing.request} onClose={() => setEditing(null)} onSaved={showSavedYear} />
+        <GeneralOvertimeEditor request={editing.request} onClose={() => setEditing(null)} onSaved={onSaved} />
       )}
       {(editing?.kind === "soldier" || editing?.kind === "award") && (
         <SoldierOvertimeEditor
           kind={editing.kind}
           request={editing.request}
           onClose={() => setEditing(null)}
-          onSaved={showSavedYear}
+          onSaved={onSaved}
+        />
+      )}
+      {detail && (
+        <OvertimeDetailModal
+          key={detail.id}
+          request={detail}
+          busy={busyId === detail.id}
+          onClose={() => setDetail(null)}
+          onEdit={() => openEditor(detail.kind, detail)}
+          onCancel={() => void cancel(detail)}
+          onRestore={() => void restore(detail)}
+          onSaveSubmittedOn={(date) =>
+            run(detail.id, () => overtimeApi.changeSubmittedOn(detail.id, date, detail.updatedAt), "제출일을 수정했습니다.")
+          }
         />
       )}
     </div>
   );
 }
 
-function StatusBadge({ request: r }: { request: OvertimeRequest }) {
-  if (r.status === "cancelled") return <Badge tone="danger">취소</Badge>;
-  if (r.kind !== "general") return <Badge tone="success">{r.accrued ? "적립됨" : "신청"}</Badge>;
-  if (!r.submittedOn) {
-    return (
-      <Badge tone="warning" title="처음 출력할 때 제출일이 정해집니다.">
-        미제출{r.accrued ? " (적립)" : ""}
-      </Badge>
-    );
-  }
+/** 줄 첫 칸: 키보드로도 상세를 열 수 있게 버튼으로 (휴가원 목록의 이름과 같음) */
+function OpenButton({
+  request,
+  onOpen,
+  children,
+}: {
+  request: OvertimeRequest;
+  onOpen: (request: OvertimeRequest) => void;
+  children: ReactNode;
+}) {
   return (
-    <Badge tone="success">
-      제출됨 {dotDate(r.submittedOn)}
-      {r.accrued ? " (적립)" : ""}
-    </Badge>
+    <button
+      type="button"
+      className="ot-open"
+      title="상세 보기"
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen(request);
+      }}
+    >
+      {children}
+    </button>
   );
 }

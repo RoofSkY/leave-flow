@@ -73,7 +73,7 @@ export function registerHolidayRoutes(app: FastifyInstance, ctx: AppContext): vo
             entity: "holiday",
             entityId: holiday.id,
             action: "restore",
-            summary: `${holidayLabel(holiday)} 추가 (지웠던 자동 등록분 되살림)`,
+            summary: `${holidayLabel(holiday)} 추가 (지웠던 자동 등록분 복구)`,
             before,
             after: holiday,
           },
@@ -145,13 +145,13 @@ export function registerHolidayRoutes(app: FastifyInstance, ctx: AppContext): vo
           entity: "holiday",
           entityId: id,
           action: "restore",
-          summary: `${holidayLabel(holiday)} 되살리기`,
+          summary: `${holidayLabel(holiday)} 복구`,
           before,
           after: holiday,
         },
         ctx.now(),
       );
-      return { holiday, recalculated: recalc(ip, `${holidayLabel(holiday)} 되살리기`) };
+      return { holiday, recalculated: recalc(ip, `${holidayLabel(holiday)} 복구`) };
     });
   });
 }

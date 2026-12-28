@@ -1,14 +1,13 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, NavLink, Outlet } from "react-router";
 import { AccountModal } from "../components/auth/AuthPages.tsx";
 import { Button, EmptyState } from "../components/ui/index.tsx";
-import { logout, useMe } from "../lib/auth.tsx";
+import { useLogout, useMe } from "../lib/auth.tsx";
 import "./layout.css";
 
 export function AppLayout() {
   const me = useMe();
-  const qc = useQueryClient();
+  const logout = useLogout();
   const [editingAccount, setEditingAccount] = useState(false);
   return (
     <div className="app">
@@ -41,7 +40,7 @@ export function AppLayout() {
           <Button variant="ghost" size="sm" onClick={() => setEditingAccount(true)}>
             계정 설정
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => void logout(qc)}>
+          <Button variant="ghost" size="sm" onClick={() => void logout()}>
             로그아웃
           </Button>
         </div>

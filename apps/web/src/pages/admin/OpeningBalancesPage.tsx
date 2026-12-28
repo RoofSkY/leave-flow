@@ -25,7 +25,7 @@ import {
   useToast,
 } from "../../components/ui/index.tsx";
 import { api, errorMessage, qs } from "../../lib/api.ts";
-import { formatDateKo } from "../../lib/format.ts";
+import { formatDateList } from "../../lib/format.ts";
 import { invalidateLeaveData, qk, useEmployees, useLeaveTypes } from "../../lib/queries.ts";
 import { useSaveFilter, useSavedFilter } from "../../lib/savedFilters.ts";
 import "./masters.css";
@@ -45,9 +45,8 @@ export function OpeningBalancesPage() {
   useSaveFilter("openingBalances", { employee: filter, typeIds });
   const [filterOpen, setFilterOpen] = useState(false);
   const filters = { from: period.from, to: period.to };
-  // 새로 입력할 때 기본 연도는 기간이 끝나는 해, 기간이 여러 해에 걸치면 기준일자에 연도도 표시
+  // 새로 입력할 때 기본 연도는 기간이 끝나는 해
   const year = Number(period.to.slice(0, 4));
-  const multiYear = period.from.slice(0, 4) !== period.to.slice(0, 4);
   const [editing, setEditing] = useState<OpeningBalance | "new" | null>(null);
 
   const openings = useQuery({
@@ -115,6 +114,15 @@ export function OpeningBalancesPage() {
         </Callout>
       </div>
 
+      {!employees.isPending && !employees.error && !allEmployees.some((e) => e.active) && (
+        <div className="masters-section">
+          <Callout tone="warning">
+            <span>
+              활성 직원이 없습니다. <Link to="/admin/employees">직원</Link>을 먼저 등록하세요.
+            </span>
+          </Callout>
+        </div>
+      )}
       {!leaveTypes.isPending && allTypes.length === 0 && (
         <div className="masters-section">
           <Callout tone="warning">
@@ -178,7 +186,7 @@ export function OpeningBalancesPage() {
                       </span>
                     </td>
                     <td className="nowrap">{type?.name ?? "-"}</td>
-                    <td className="nowrap">{formatDateKo(o.baseDate, multiYear)}</td>
+                    <td className="nowrap">{formatDateList(o.baseDate)}</td>
                     <td className="num nowrap">{f(o.totalGrantedMinutes)}</td>
                     <td className="num nowrap">{f(o.remainingMinutes)}</td>
                     <td className="num nowrap">

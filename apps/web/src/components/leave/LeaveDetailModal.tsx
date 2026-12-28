@@ -14,14 +14,20 @@ import { DateInput } from "../form/index.tsx";
 import { Badge, Button, ColorDot, ErrorText, Modal, Spinner, useConfirm, useToast } from "../ui/index.tsx";
 import { api, errorMessage } from "../../lib/api.ts";
 import { canManageLeaveOf, useMe } from "../../lib/auth.tsx";
-import { formatDateKo, formatRangeKo, formatTimestamp } from "../../lib/format.ts";
+import { currentYear, formatDateKo, formatRangeKo, formatTimestamp } from "../../lib/format.ts";
 import { invalidateLeaveData, qk } from "../../lib/queries.ts";
 import { requestPeriods, useLeaveRequest } from "./leaveQueries.ts";
 import { ReprintBadge } from "./ReprintBadge.tsx";
 import "./leave.css";
 
+/** 휴가기간. 올해가 아닌 날이 있으면 연도도 */
+function rangeText(p: { startAt: string; endAt: string }): string {
+  const thisYear = String(currentYear());
+  return formatRangeKo(p.startAt, p.endAt, !p.startAt.startsWith(thisYear) || !p.endAt.startsWith(thisYear));
+}
+
 function periodsText(r: LeaveRequest): string {
-  return requestPeriods(r).map((p) => `${p.typeName} ${formatRangeKo(p.startAt, p.endAt)}`).join("\n");
+  return requestPeriods(r).map((p) => `${p.typeName} ${rangeText(p)}`).join("\n");
 }
 
 /** 휴가원 상세: 수정 / 취소 / 복구 / 출력 / 영구 삭제(취소된 휴가원). 일반 계정은 다른 직원의 휴가원은 보기·출력만 */
@@ -84,12 +90,12 @@ export function LeaveDetailModal({
   const cancel = async (req: LeaveRequest) => {
     const ok = await confirm({
       title: "휴가원을 취소할까요?",
-      message: `${req.employeeName}\n${periodsText(req)}\n\n기록은 남고 잔여량은 되돌아갑니다. 나중에 복구할 수 있습니다.`,
+      message: `${req.employeeName}\n${periodsText(req)}\n\n기록은 남고 잔여량은 되돌아갑니다. 휴가원 목록의 필터에서 '취소된 것 포함'을 켜면 나중에 복구할 수 있습니다.`,
       confirmLabel: "휴가원 취소",
       cancelLabel: "닫기",
       danger: true,
     });
-    if (ok) await run("cancel", "휴가원을 취소했습니다.");
+    if (ok) await run("cancel", "휴가원을 취소했습니다.\n휴가원 목록의 필터에서 '취소된 것 포함'을 켜면 복구할 수 있습니다.");
   };
 
   const restore = async (req: LeaveRequest) => {
@@ -201,7 +207,7 @@ ${periodsText(req)}
                   {p.typeName}
                   {p.items.some((i) => i.leaveTypeDeleted) && <span className="muted"> (삭제된 종류)</span>}
                 </span>
-                <span className="lf-detail-range">{formatRangeKo(p.startAt, p.endAt)}</span>
+                <span className="lf-detail-range">{rangeText(p)}</span>
                 <span className="lf-detail-min">{formatLeaveMinutes(p.minutes, dayMinutesOf(r))}</span>
               </li>
             ))}
@@ -250,7 +256,7 @@ ${periodsText(req)}
             </dd>
             <dt>최근 출력</dt>
             <dd>
-              {r.lastPrintedAt ? formatTimestamp(r.lastPrintedAt) : <span className="faint">출력 기록 없음</span>}
+              {r.lastPrintedAt ? formatTimestamp(r.lastPrintedAt) : <span className="faint">출력 안 함</span>}
               {(needsReprint(r) || r.printChanged) && (
                 <>
                   {" "}

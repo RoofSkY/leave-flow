@@ -17,11 +17,14 @@ export const overtimeApi = {
   /** baseUpdatedAt: 수정을 시작할 때 본 신청서의 updatedAt (그 사이 다른 사람이 고쳤으면 409) */
   update: (id: number, input: OvertimeInput, baseUpdatedAt: string) =>
     api.put<OvertimeRequest>(`/api/overtime/${id}`, { ...input, baseUpdatedAt }),
+  /** 일반: 제출일만 수정 */
+  changeSubmittedOn: (id: number, submittedOn: string, baseUpdatedAt: string) =>
+    api.put<OvertimeRequest>(`/api/overtime/${id}/submitted-on`, { submittedOn, baseUpdatedAt }),
   cancel: (id: number) => api.post<OvertimeRequest>(`/api/overtime/${id}/cancel`),
   restore: (id: number) => api.post<OvertimeRequest>(`/api/overtime/${id}/restore`),
   printData: (id: number) => api.get<OvertimePrintData>(`/api/overtime/${id}/print-data`),
-  /** 출력 기록 (일반은 첫 출력 때 제출일이 정해짐) */
-  print: (id: number) => api.post<OvertimePrintData>(`/api/overtime/${id}/print`),
+  /** 출력 기록. submittedOn: 일반에서 고른 제출일 (없으면 저장된 제출일, 미제출이면 오늘) */
+  print: (id: number, submittedOn?: string) => api.post<OvertimePrintData>(`/api/overtime/${id}/print`, { submittedOn }),
 };
 
 /** 기간 [from, to]: 일반 = 근무 시작일, 요원·시상 = 지급일 기준 */

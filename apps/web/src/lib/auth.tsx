@@ -1,7 +1,8 @@
 // 로그인 상태 (화면은 components/auth)
 import type { AuthState, Me } from "@leave-flow/shared";
-import type { QueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
+import { useNavigate } from "react-router";
 import { api } from "./api.ts";
 
 export const AUTH_KEY = ["auth-state"] as const;
@@ -26,6 +27,12 @@ export function applyAuthState(qc: QueryClient, next: AuthState): void {
   qc.setQueryData(AUTH_KEY, next);
 }
 
-export async function logout(qc: QueryClient): Promise<void> {
-  applyAuthState(qc, await api.post<AuthState>("/api/auth/logout"));
+/** 로그아웃하고 주소를 달력으로 (다음에 로그인한 사람에게 이전 사람의 화면·필터가 이어지지 않게) */
+export function useLogout(): () => Promise<void> {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  return async () => {
+    applyAuthState(qc, await api.post<AuthState>("/api/auth/logout"));
+    void navigate("/calendar", { replace: true });
+  };
 }

@@ -17,7 +17,7 @@ import { LeaveEditor, type EditorTarget } from "../components/leave/LeaveEditor.
 import { overtimeHref } from "../components/overtime/labels.ts";
 import { Badge, Button, Callout, ColorDot, EmptyState, ErrorText, PageHeader, Spinner } from "../components/ui/index.tsx";
 import { api, qs } from "../lib/api.ts";
-import { currentYear, expiryNote, formatDateKo, formatRangeKo } from "../lib/format.ts";
+import { currentYear, expiryNote, formatDateList, formatRangeList } from "../lib/format.ts";
 import { qk, useLeaveTypes } from "../lib/queries.ts";
 import "./EmployeeLedgerPage.css";
 
@@ -223,7 +223,7 @@ export function EmployeeLedgerPage() {
                 <tbody>
                   {carryRow && (
                     <tr className="ledger-carry">
-                      <td className="nowrap">{year}.1.1</td>
+                      <td className="nowrap">{formatDateList(`${year}-01-01`)}</td>
                       <td>
                         <span className="ledger-what">지난해까지 남은 양</span>
                       </td>
@@ -238,7 +238,7 @@ export function EmployeeLedgerPage() {
                     const b = balanceById.get(e.leaveTypeId);
                     return (
                       <tr key={`${e.kind}-${e.leaveTypeId}-${e.date}-${i}`} className={e.excluded ? "is-excluded" : undefined}>
-                        <td className="nowrap">{formatDateKo(e.date, e.date.slice(0, 4) !== String(year))}</td>
+                        <td className="nowrap">{formatDateList(e.date)}</td>
                         {!selected && <td className="nowrap">{b ? label(b) : "-"}</td>}
                         <td>
                           <EntryText entry={e} year={year} onOpen={setDetailId} />
@@ -290,12 +290,11 @@ function EntryText({ entry: e, year, onOpen }: { entry: LedgerEntry; year: numbe
   );
   const until = e.expiresOn && <span className="faint">{shortDate(e.expiresOn, year)}까지 사용</span>;
   if (e.kind === "leave" && e.requestId !== null && e.startAt && e.endAt) {
-    const crossYear = e.startAt.slice(0, 4) !== String(year) || e.endAt.slice(0, 4) !== String(year);
     return (
       <div className="ledger-text">
         <span className="ledger-what">휴가</span>
         <button type="button" className="ledger-link" onClick={() => onOpen(e.requestId!)} title="휴가원 상세 보기">
-          {formatRangeKo(e.startAt, e.endAt, crossYear)}
+          {formatRangeList(e.startAt, e.endAt)}
         </button>
         {e.note && <span className="muted ledger-note">{e.note}</span>}
         {excluded}

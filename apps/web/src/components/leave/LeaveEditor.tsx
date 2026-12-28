@@ -41,7 +41,7 @@ import {
   Spinner,
   TextInput,
   Textarea,
-  useConfirm,
+  useGuardedClose,
   useToast,
 } from "../ui/index.tsx";
 import { ApiRequestError, api, errorMessage } from "../../lib/api.ts";
@@ -184,6 +184,7 @@ export function LeaveEditor({
   onClose: () => void;
   onSaved: (request: LeaveRequest) => void;
 }) {
+  const me = useMe();
   const employeesQ = useEmployees(true);
   const typesQ = useLeaveTypes(true);
   const editing = target.mode === "edit" ? target.request : null;
@@ -206,12 +207,16 @@ export function LeaveEditor({
     return (
       <Modal open title={title} onClose={onClose} closeOnOverlay>
         <Callout tone="info">
-          <span>
-            {noTypes ? "관리 화면에서 휴가 종류를 먼저 등록하세요." : "관리 화면에서 직원을 먼저 등록하세요."}{" "}
-            <Link className="lf-callout-link" to={noTypes ? "/admin/leave-types" : "/admin/employees"} onClick={onClose}>
-              {noTypes ? "휴가 종류 등록하기" : "직원 등록하기"} →
-            </Link>
-          </span>
+          {me.isAdmin ? (
+            <span>
+              {noTypes ? "관리 화면에서 휴가 종류를 먼저 등록하세요." : "관리 화면에서 직원을 먼저 등록하세요."}{" "}
+              <Link className="lf-callout-link" to={noTypes ? "/admin/leave-types" : "/admin/employees"} onClick={onClose}>
+                {noTypes ? "휴가 종류 등록하기" : "직원 등록하기"} →
+              </Link>
+            </span>
+          ) : (
+            <span>등록된 {noTypes ? "휴가 종류가" : "직원이"} 없습니다. 관리자에게 등록을 요청하세요.</span>
+          )}
         </Callout>
       </Modal>
     );
@@ -291,10 +296,9 @@ function EditorForm({
   // 일반 계정은 본인 휴가원만: 새 휴가원의 직원을 본인으로 고정
   const me = useMe();
   const ownOnly = !me.isAdmin;
-  const [initial] = useState(() =>
+  const [draft, setDraft] = useState<Draft>(() =>
     ownOnly && !editing ? withEmployee(initialDraft(target), me.employeeId, employees, types) : initialDraft(target),
   );
-  const [draft, setDraft] = useState<Draft>(initial);
   const [saving, setSaving] = useState(false);
   // 저장을 누른 뒤부터 입력 오류를 칸 아래에 보임 (고치면 바로 사라짐)
   const [showErrors, setShowErrors] = useState(false);
@@ -302,7 +306,6 @@ function EditorForm({
   const formRef = useRef<HTMLDivElement>(null);
   const qc = useQueryClient();
   const toast = useToast();
-  const confirm = useConfirm();
   const [filter, setFilter] = useState(NO_FILTER);
   // 직원을 고르기 전에는 필터에 맞는 직원 모두, 고른 뒤(수정 포함)에는 그 직원만
   const employeeOptions = draft.employeeId
@@ -377,7 +380,6 @@ function EditorForm({
   };
   // 표시 이름으로 보이고, 목록 안에서 겹치면 관리 이름으로 구별
   const typeLabel = distinctLeaveTypeLabels(typeOptions);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
 
   // 공휴일·휴무일 표시용 (조회 실패 시 표시만 생략)
   const dates = draft.items.flatMap((i) => [i.startDate, i.endDate]).filter(isDateString).sort();
@@ -475,23 +477,7 @@ function EditorForm({
   };
 
   /* ---------- 닫기·저장 ---------- */
-  const closing = useRef(false);
-  const requestClose = async () => {
-    if (closing.current || saving) return;
-    if (dirty) {
-      closing.current = true;
-      const ok = await confirm({
-        title: "작성 중인 내용이 있습니다",
-        message: "저장하지 않고 닫을까요?",
-        confirmLabel: "닫기",
-        cancelLabel: "계속 작성",
-        danger: true,
-      });
-      closing.current = false;
-      if (!ok) return;
-    }
-    onClose();
-  };
+  const requestClose = useGuardedClose(draft, onClose, saving);
 
   /* 입력 오류: 칸·항목마다 (항목은 미완성·숨긴 종류·직접 입력 값을 항목 안에 표시) */
   const badManual = (it: ItemDraft) => it.manualMinutes !== null && !manualValid(it.manualMinutes);

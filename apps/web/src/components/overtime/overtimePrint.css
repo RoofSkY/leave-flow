@@ -110,7 +110,17 @@
   font-size: 12pt;
 }
 
-/* 도구 막대 안내 문구 */
+/* 도구 막대: 제출일 칸과 안내 문구 */
+.otp-submit {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.otp-submit .input {
+  width: 128px;
+}
 .otp-notice {
   min-width: 0;
   overflow: hidden;
@@ -121,6 +131,11 @@
 .otp-notice-warn {
   color: var(--warning);
   font-weight: 500;
+}
+@media screen and (max-width: 720px) {
+  .otp-notice {
+    white-space: normal;
+  }
 }
 
 @media print {

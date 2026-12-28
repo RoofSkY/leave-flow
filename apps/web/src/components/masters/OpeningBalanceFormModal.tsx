@@ -19,7 +19,7 @@ import {
 import { api, errorMessage, qs } from "../../lib/api.ts";
 import { invalidateLeaveData, qk } from "../../lib/queries.ts";
 import { DateInput, EmployeeSelect, LeaveTypeSelect } from "../form/index.tsx";
-import { Button, Callout, Field, Modal, useConfirm, useToast } from "../ui/index.tsx";
+import { Button, Callout, Field, Modal, useConfirm, useGuardedClose, useToast } from "../ui/index.tsx";
 import { apiFieldErrors, checkInput, type FieldErrors } from "./formErrors.ts";
 import { YearSelect } from "../admin-reports/YearSelect.tsx";
 import { DayHourInput, dayHourToMinutes, minutesToDayHour, type DayHourValue } from "./inputs.tsx";
@@ -142,6 +142,8 @@ export function OpeningBalanceFormModal({
     },
   });
 
+  const requestClose = useGuardedClose(form, onClose, save.isPending);
+
   const submit = async () => {
     const missing: FieldErrors = {};
     if (form.employeeId === null) missing.employeeId = "직원을 선택하세요.";
@@ -174,10 +176,12 @@ export function OpeningBalanceFormModal({
     <Modal
       open
       title={opening ? "기존 잔여량 수정" : "기존 잔여량 입력"}
-      onClose={onClose}
+      onClose={requestClose}
       footer={
         <>
-          <Button onClick={onClose}>취소</Button>
+          <Button onClick={requestClose} disabled={save.isPending}>
+            닫기
+          </Button>
           <Button variant="primary" type="submit" form={formId} disabled={save.isPending}>
             {save.isPending ? "저장 중…" : "저장"}
           </Button>

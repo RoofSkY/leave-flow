@@ -1,8 +1,9 @@
-import type { Me, Member } from "@leave-flow/shared";
+import { memberCreateInput, type Me, type Member } from "@leave-flow/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import "../../components/admin-reports/admin-reports.css";
 import { EmployeeSelect } from "../../components/form/index.tsx";
+import { checkInput, type FieldErrors } from "../../components/masters/formErrors.ts";
 import {
   Badge,
   Button,
@@ -14,6 +15,7 @@ import {
   Spinner,
   TextInput,
   useConfirm,
+  useGuardedClose,
   useToast,
 } from "../../components/ui/index.tsx";
 import { api, errorMessage } from "../../lib/api.ts";
@@ -193,16 +195,23 @@ function AddMemberModal({
   const [loginId, setLoginId] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [error, setError] = useState("");
+  const formId = useId();
+  const requestClose = useGuardedClose({ employeeId, loginId, password }, onClose, busy);
   // 이미 계정이 있는 직원은 뺌
   const taken = new Set(members.map((m) => m.employeeId));
   const choices = (employees.data ?? []).filter((e) => !taken.has(e.id));
 
   const save = async () => {
-    setBusy(true);
+    if (busy || employees.isPending) return;
     setError("");
+    const input = checkInput(memberCreateInput, { employeeId, loginId, password });
+    setErrors(input.ok ? {} : input.errors);
+    if (!input.ok) return;
+    setBusy(true);
     try {
-      const after = await api.post<Member>("/api/members", { employeeId, loginId, password });
+      const after = await api.post<Member>("/api/members", input.data);
       toast(`${after.loginId} 계정을 추가했습니다. (${after.employeeName})`);
       await onDone();
     } catch (err) {
@@ -216,34 +225,68 @@ function AddMemberModal({
     <Modal
       open
       title="계정 추가"
-      onClose={onClose}
+      onClose={requestClose}
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
+          <Button onClick={requestClose} disabled={busy}>
             닫기
           </Button>
-          <Button variant="primary" onClick={() => void save()} disabled={busy || employees.isPending}>
+          <Button variant="primary" type="submit" form={formId} disabled={busy || employees.isPending}>
             추가
           </Button>
         </>
       }
     >
-      <div className="stack">
-        <Field label="직원" required hint="활성 직원 중 아직 계정이 없는 직원">
+      <form
+        id={formId}
+        className="stack"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <Field
+          label="직원"
+          required
+          error={errors.employeeId && "직원을 선택하세요."}
+          hint="활성 직원 중 아직 계정이 없는 직원"
+        >
           {employees.error ? (
             <ErrorText error={employees.error} />
           ) : (
-            <EmployeeSelect employees={choices} value={employeeId} onChange={setEmployeeId} disabled={employees.isPending} />
+            <EmployeeSelect
+              employees={choices}
+              value={employeeId}
+              onChange={setEmployeeId}
+              disabled={employees.isPending}
+              invalid={!!errors.employeeId}
+            />
           )}
         </Field>
-        <Field label="아이디" required hint="영문·숫자 2~20자">
-          <TextInput value={loginId} autoComplete="off" onChange={(e) => setLoginId(e.target.value)} />
+        <Field label="아이디" required error={errors.loginId} hint="영문·숫자 2~20자">
+          <TextInput
+            value={loginId}
+            autoComplete="off"
+            aria-invalid={!!errors.loginId || undefined}
+            onChange={(e) => setLoginId(e.target.value)}
+          />
         </Field>
-        <Field label="임시 비밀번호" required hint="4자 이상. 처음 로그인하면 새 비밀번호로 바꿔야 합니다.">
-          <TextInput value={password} autoComplete="off" onChange={(e) => setPassword(e.target.value)} />
+        <Field
+          label="임시 비밀번호"
+          required
+          error={errors.password}
+          hint="4자 이상. 처음 로그인하면 새 비밀번호로 바꿔야 합니다."
+        >
+          <TextInput
+            value={password}
+            autoComplete="off"
+            aria-invalid={!!errors.password || undefined}
+            onChange={(e) => setPassword(e.target.value)}
+          />
         </Field>
         {error && <p className="field-error">{error}</p>}
-      </div>
+      </form>
     </Modal>
   );
 }
@@ -254,8 +297,11 @@ function LoginIdModal({ member, onClose, onDone }: { member: Member; onClose: ()
   const [loginId, setLoginId] = useState(member.loginId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const formId = useId();
+  const requestClose = useGuardedClose(loginId, onClose, busy);
 
   const save = async () => {
+    if (busy) return;
     setBusy(true);
     setError("");
     try {
@@ -273,21 +319,30 @@ function LoginIdModal({ member, onClose, onDone }: { member: Member; onClose: ()
     <Modal
       open
       title={`아이디 변경 — ${member.loginId}`}
-      onClose={onClose}
+      onClose={requestClose}
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
+          <Button onClick={requestClose} disabled={busy}>
             닫기
           </Button>
-          <Button variant="primary" onClick={() => void save()} disabled={busy}>
+          <Button variant="primary" type="submit" form={formId} disabled={busy}>
             저장
           </Button>
         </>
       }
     >
-      <Field label="새 아이디" required error={error || undefined} hint={`영문·숫자 2~20자 (${employeeText(member)})`}>
-        <TextInput value={loginId} autoComplete="off" autoFocus onChange={(e) => setLoginId(e.target.value)} />
-      </Field>
+      <form
+        id={formId}
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <Field label="새 아이디" required error={error || undefined} hint={`영문·숫자 2~20자 (${employeeText(member)})`}>
+          <TextInput value={loginId} autoComplete="off" autoFocus onChange={(e) => setLoginId(e.target.value)} />
+        </Field>
+      </form>
     </Modal>
   );
 }
@@ -298,8 +353,11 @@ function ResetPasswordModal({ member, onClose }: { member: Member; onClose: () =
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const formId = useId();
+  const requestClose = useGuardedClose(password, onClose, busy);
 
   const save = async () => {
+    if (busy) return;
     setBusy(true);
     setError("");
     try {
@@ -317,26 +375,35 @@ function ResetPasswordModal({ member, onClose }: { member: Member; onClose: () =
     <Modal
       open
       title={`비밀번호 초기화 — ${member.loginId}`}
-      onClose={onClose}
+      onClose={requestClose}
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
+          <Button onClick={requestClose} disabled={busy}>
             닫기
           </Button>
-          <Button variant="primary" onClick={() => void save()} disabled={busy}>
+          <Button variant="primary" type="submit" form={formId} disabled={busy}>
             초기화
           </Button>
         </>
       }
     >
-      <Field
-        label="임시 비밀번호"
-        required
-        error={error || undefined}
-        hint="4자 이상. 로그인 중이던 것은 끊기고, 다음 로그인 때 새 비밀번호로 바꿔야 합니다."
+      <form
+        id={formId}
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
       >
-        <TextInput value={password} autoComplete="off" autoFocus onChange={(e) => setPassword(e.target.value)} />
-      </Field>
+        <Field
+          label="임시 비밀번호"
+          required
+          error={error || undefined}
+          hint="4자 이상. 로그인 중이던 것은 끊기고, 다음 로그인 때 새 비밀번호로 바꿔야 합니다."
+        >
+          <TextInput value={password} autoComplete="off" autoFocus onChange={(e) => setPassword(e.target.value)} />
+        </Field>
+      </form>
     </Modal>
   );
 }

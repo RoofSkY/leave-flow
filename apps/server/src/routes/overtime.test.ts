@@ -248,6 +248,95 @@ describe("일반 시간외근무", () => {
     expect(log.employee_id).toBe(t.hong);
   });
 
+  it("출력할 때 제출일을 고를 수 있음 (고르지 않으면 저장된 제출일 그대로), 이력에 제출일 남김", async () => {
+    const t = await setup();
+    const { body: created } = await post<OvertimeRequest>(t, "/api/overtime", generalBody([t.hong], t.comp));
+
+    const first = await post<OvertimePrintData>(t, `/api/overtime/${created.id}/print`, { submittedOn: "2025-12-31" });
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({ submitDate: "2025-12-31", year: 2025 });
+    expect(first.body.request.submittedOn).toBe("2025-12-31");
+    expect(audits(t, created.id).at(-1)!.summary).toContain("출력 (제출일 2025.12.31.)");
+    // 부여일은 제출일과 관계없이 근무일
+    expect(overtimeGrants(t, created.id).map((g) => g.grant_date)).toEqual([WORK_DATE]);
+
+    const again = await post<OvertimePrintData>(t, `/api/overtime/${created.id}/print`);
+    expect(again.body.request.submittedOn).toBe("2025-12-31");
+    expect(audits(t, created.id).at(-1)!.summary).not.toContain("제출일");
+
+    const changed = await post<OvertimePrintData>(t, `/api/overtime/${created.id}/print`, { submittedOn: "2026-10-12" });
+    expect(changed.body).toMatchObject({ submitDate: "2026-10-12", year: 2026 });
+    expect(audits(t, created.id).at(-1)!.summary).toContain("출력 (제출일 2025.12.31. → 2026.10.12.)");
+    // 방금 그 날짜로 출력했으므로 수정됨이 아님
+    expect(changed.body.request.updatedAt <= changed.body.request.lastPrintedAt!).toBe(true);
+
+    expect((await post(t, `/api/overtime/${created.id}/print`, { submittedOn: "2026-13-01" })).status).toBe(400);
+    const { body: soldier } = await post<OvertimeRequest>(
+      t,
+      "/api/overtime",
+      soldierBody([{ employeeId: t.agent1, days: 1, month: 10 }], t.special),
+    );
+    expect((await post(t, `/api/overtime/${soldier.id}/print`, { submittedOn: "2026-10-12" })).status).toBe(400);
+  });
+
+  it("작성·수정할 때 제출일을 정할 수 있음 (보내지 않으면 새 신청서는 미제출, 수정은 그대로), 출력하면 그 날짜 그대로", async () => {
+    const t = await setup();
+    const body = (over = {}) => generalBody([t.hong], t.comp, over);
+    const { body: created } = await post<OvertimeRequest>(t, "/api/overtime", body({ submittedOn: "2026-10-12" }));
+    expect(created).toMatchObject({ submittedOn: "2026-10-12", lastPrintedAt: null, accrued: true });
+    // 부여일은 제출일과 관계없이 근무일
+    expect(overtimeGrants(t, created.id)[0]!.grant_date).toBe(WORK_DATE);
+    // 출력할 때 고르지 않으면 저장한 제출일
+    const printed = await post<OvertimePrintData>(t, `/api/overtime/${created.id}/print`);
+    expect(printed.body).toMatchObject({ submitDate: "2026-10-12" });
+
+    expect((await put<OvertimeRequest>(t, `/api/overtime/${created.id}`, body())).body.submittedOn).toBe("2026-10-12");
+    expect(audits(t, created.id).at(-1)!.summary).not.toContain("제출일");
+    const changed = await put<OvertimeRequest>(t, `/api/overtime/${created.id}`, body({ submittedOn: "2025-12-31" }));
+    expect(changed.body.submittedOn).toBe("2025-12-31");
+    expect(audits(t, created.id).at(-1)!.summary).toContain("수정 (적립도 함께 수정), 제출일 2026.10.12. → 2025.12.31.");
+    expect(overtimeGrants(t, created.id)[0]!.grant_date).toBe(WORK_DATE);
+
+    // 미제출이던 신청서도 수정할 때 정할 수 있음
+    const { body: later } = await post<OvertimeRequest>(t, "/api/overtime", body());
+    expect(later.submittedOn).toBeNull();
+    expect((await put<OvertimeRequest>(t, `/api/overtime/${later.id}`, body({ submittedOn: "2026-10-13" }))).body.submittedOn).toBe("2026-10-13");
+    expect((await post(t, "/api/overtime", body({ submittedOn: "2026-13-01" }))).status).toBe(400);
+  });
+
+  it("제출일만 수정: 적립은 그대로, 이력, 출력했으면 수정됨. 미제출·요원 신청서·먼저 고친 경우는 거절", async () => {
+    const t = await setup();
+    const { body: created } = await post<OvertimeRequest>(t, "/api/overtime", generalBody([t.hong], t.comp));
+    const change = (id: number, submittedOn: string, baseUpdatedAt = updatedAtOf(t.db, "overtime_requests", id)) =>
+      put<OvertimeRequest>(t, `/api/overtime/${id}/submitted-on`, { submittedOn, baseUpdatedAt });
+
+    expect((await change(created.id, "2026-10-12")).status).toBe(409); // 미제출
+    await post(t, `/api/overtime/${created.id}/print`);
+
+    t.setToday("2026-10-25");
+    const res = await change(created.id, "2026-10-12");
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ submittedOn: "2026-10-12", accrued: true });
+    expect(res.body.updatedAt > res.body.lastPrintedAt!).toBe(true);
+    expect(overtimeGrants(t, created.id)).toHaveLength(1);
+    expect(audits(t, created.id).at(-1)).toMatchObject({ action: "update", employee_id: t.hong });
+    expect(audits(t, created.id).at(-1)!.summary).toContain("제출일 수정 2026.10.19. → 2026.10.12.");
+
+    // 같은 날짜면 이력 없이 그대로
+    const count = audits(t, created.id).length;
+    expect((await change(created.id, "2026-10-12")).status).toBe(200);
+    expect(audits(t, created.id)).toHaveLength(count);
+
+    expect((await change(created.id, "2026-10-13", "2020-01-01 00:00:00")).status).toBe(409);
+    expect((await change(created.id, "어제")).status).toBe(400);
+    const { body: soldier } = await post<OvertimeRequest>(
+      t,
+      "/api/overtime",
+      soldierBody([{ employeeId: t.agent1, days: 1, month: 10 }], t.special),
+    );
+    expect((await change(soldier.id, "2026-10-12")).status).toBe(400);
+  });
+
   it("수정해도 원래 대상의 성명은 작성 시점 값 유지, 새로 추가한 대상만 지금 이름", async () => {
     const t = await setup();
     const { body: created } = await post<OvertimeRequest>(t, "/api/overtime", generalBody([t.hong], t.comp));

@@ -9,11 +9,24 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { ApiRequestError, errorMessage } from "../../lib/api.ts";
+import { useMe } from "../../lib/auth.tsx";
 import { localToday } from "../../lib/format.ts";
 import { invalidateLeaveData, useEmployees } from "../../lib/queries.ts";
 import { DateInput, TimeSelect, allDayTimes } from "../form/index.tsx";
 import { LeaveAmountInput } from "../masters/LeaveAmountInput.tsx";
-import { Button, Callout, ColorDot, EmptyState, Field, Modal, Spinner, TextInput, Textarea, useToast } from "../ui/index.tsx";
+import {
+  Button,
+  Callout,
+  ColorDot,
+  EmptyState,
+  Field,
+  Modal,
+  Spinner,
+  TextInput,
+  Textarea,
+  useGuardedClose,
+  useToast,
+} from "../ui/index.tsx";
 import { overtimeApi, useAccrualTypes } from "./api.ts";
 import { EmployeeChecklist } from "./EmployeeChecklist.tsx";
 import { AccrualTypeSelect, CategoryRadios, FieldGroup } from "./FieldGroup.tsx";
@@ -37,6 +50,7 @@ export function GeneralOvertimeEditor({
   /** 저장 성공 직후 (닫기 전) 저장된 신청서로 호출 */
   onSaved?: (saved: OvertimeRequest) => void;
 }) {
+  const me = useMe();
   const qc = useQueryClient();
   const toast = useToast();
   const employees = useEmployees(true);
@@ -63,8 +77,29 @@ export function GeneralOvertimeEditor({
   );
   const [categoryOther, setCategoryOther] = useState(request?.categoryOther ?? "");
   const [workDetails, setWorkDetails] = useState(request?.workDetails ?? "");
+  /** 제출일 ("" = 미제출, 출력할 때 정함). 새 신청서는 오늘이 기본, 미제출 신청서를 수정할 때는 빈 칸 그대로 */
+  const storedSubmittedOn = request?.submittedOn ?? "";
+  const [submittedOn, setSubmittedOn] = useState(request ? storedSubmittedOn : today);
   const [showErrors, setShowErrors] = useState(false);
   const [saving, setSaving] = useState(false);
+  const requestClose = useGuardedClose(
+    {
+      employeeIds,
+      leaveTypeIds,
+      minutesOf,
+      startDate,
+      startTime,
+      endDate,
+      endTime,
+      cumulativeNote,
+      category,
+      categoryOther,
+      workDetails,
+      submittedOn,
+    },
+    onClose,
+    saving,
+  );
 
   // 새로 고를 수 있는 직원은 활성 직원만 (수정 중이면 원래 대상은 그대로 보여 줌)
   const choices = (employees.data ?? []).filter((e) => e.active || initialIds.includes(e.id));
@@ -89,6 +124,7 @@ export function GeneralOvertimeEditor({
       category,
       categoryOther,
       workDetails,
+      submittedOn: submittedOn || undefined,
     });
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
@@ -135,7 +171,7 @@ export function GeneralOvertimeEditor({
       toast(
         request
           ? "수정했습니다. 적립된 휴가도 함께 수정했습니다."
-          : `저장했습니다. ${withJosa(accrual.namesOf(saved.targets) || "휴가", "이", "가")} 적립되었습니다.`,
+          : `저장했습니다. ${withJosa(accrual.namesOf(saved.targets) || "휴가", "이", "가")} 적립되었습니다. 상세 화면에서 출력할 수 있습니다.`,
       );
       onSaved?.(saved);
       onClose();
@@ -151,11 +187,13 @@ export function GeneralOvertimeEditor({
     <Modal
       open
       size="lg"
-      title={request ? "시간외근무 신청서 수정" : "새 시간외근무 신청서"}
-      onClose={onClose}
+      title={request ? "시간외근무 신청서 수정" : "시간외근무 신청서 작성"}
+      onClose={requestClose}
       footer={
         <>
-          <Button onClick={onClose}>닫기</Button>
+          <Button onClick={requestClose} disabled={saving}>
+            닫기
+          </Button>
           <Button variant="primary" onClick={save} disabled={saving}>
             {saving ? "저장 중…" : "저장"}
           </Button>
@@ -170,7 +208,7 @@ export function GeneralOvertimeEditor({
           </Callout>
         ) : (
           <Callout tone="info">
-            저장하면 바로 대상자마다 고른 휴가 종류로 적립됩니다. (부여일 = 근무일) 제출일은 처음 출력할 때 정해집니다.
+            저장하면 바로 대상자마다 고른 휴가 종류로 적립됩니다. (부여일 = 근무일)
           </Callout>
         )}
 
@@ -184,7 +222,11 @@ export function GeneralOvertimeEditor({
             <Spinner />
           ) : choices.length === 0 ? (
             <EmptyState title="등록된 직원이 없습니다.">
-              <Link to="/admin/employees">관리 &gt; 직원에서 먼저 등록하세요.</Link>
+              {me.isAdmin ? (
+                <Link to="/admin/employees">관리 &gt; 직원에서 먼저 등록하세요.</Link>
+              ) : (
+                "관리자에게 등록을 요청하세요."
+              )}
             </EmptyState>
           ) : (
             <EmployeeChecklist
@@ -252,6 +294,10 @@ export function GeneralOvertimeEditor({
         <div className="form-grid">
           <Field label="누적" hint="화면에서만 보관하고 양식에는 출력되지 않습니다.">
             <TextInput value={cumulativeNote} maxLength={100} onChange={(e) => setCumulativeNote(e.target.value)} />
+          </Field>
+          <Field label="제출일" hint={storedSubmittedOn ? undefined : "비워 두면 출력할 때 정합니다."}>
+            {/* 이미 정한 제출일은 비우면 원래 날짜로 */}
+            <DateInput value={submittedOn} ariaLabel="제출일" onChange={(v) => setSubmittedOn(v || storedSubmittedOn)} />
           </Field>
         </div>
 

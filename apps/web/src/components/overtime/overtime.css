@@ -52,6 +52,22 @@
 .ot-table td {
   vertical-align: top;
 }
+.ot-table tbody tr {
+  cursor: pointer;
+}
+/* 상세를 여는 첫 칸 */
+.ot-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ot-open:hover {
+  text-decoration: underline;
+}
 .ot-table .ot-when-cell {
   min-width: 112px;
   max-width: 170px;
@@ -84,23 +100,6 @@
 }
 .ot-table tr.cancelled td {
   color: var(--text-faint);
-}
-/* 좁은 화면에서 표가 옆으로 밀려도 작업 버튼은 항상 보이게 */
-.ot-table th:last-child,
-.ot-table td:last-child {
-  position: sticky;
-  right: 0;
-  background: var(--bg);
-  box-shadow: -1px 0 0 var(--border);
-}
-.ot-table th:last-child {
-  background: var(--bg-subtle);
-}
-.ot-row-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 4px;
-  white-space: nowrap;
 }
 
 /* 작성 창 */

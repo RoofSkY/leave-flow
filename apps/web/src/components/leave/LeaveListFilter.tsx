@@ -15,33 +15,45 @@ import {
 import type { EmployeeFilterValue } from "../form/EmployeeFilter.tsx";
 import type { LeaveListStatus } from "./leaveQueries.ts";
 
-/** 신청 상태: 하나만 켜거나 다시 눌러 끔 (기본 "all" = 고르지 않음, 신청·취소 모두 보임) */
-const STATUS_CHIPS: [Exclude<LeaveListStatus, "all">, string][] = [
-  ["active", "신청"],
-  ["cancelled", "취소"],
+/** 취소된 휴가원: 하나만 켜거나 다시 눌러 끔 (기본 "active" = 고르지 않음, 취소된 것은 숨김) */
+const STATUS_CHIPS: [Exclude<LeaveListStatus, "active">, string][] = [
+  ["all", "취소된 것 포함"],
+  ["cancelled", "취소된 것만"],
 ];
 
-/** 출력 상태: 중복 선택 (고르지 않음 = 전체). 휴가원 목록·시간외근무 목록이 함께 씀 */
-export type PrintFilter = "done" | "none" | "reprint";
-export const PRINT_FILTERS: readonly PrintFilter[] = ["done", "none", "reprint"];
+/** 출력 상태: 중복 선택 (고르지 않음 = 전체). 휴가원 목록·시간외근무 목록이 함께 씀 (시간외근무는 휴가현황 바뀜 없음) */
+export type PrintFilter = "done" | "none" | "edited" | "changed";
+export const PRINT_FILTERS: readonly PrintFilter[] = ["done", "none", "edited", "changed"];
 export const PRINT_OPTIONS: [PrintFilter, string][] = [
   ["done", "출력 완료"],
   ["none", "출력 안 함"],
-  ["reprint", "재출력 필요"],
+  ["edited", "출력 후 수정됨"],
+  ["changed", "출력 후 휴가현황 바뀜"],
 ];
 
 /**
- * 문서(휴가원·시간외근무 신청서)가 출력 상태 조건에 맞는지.
- * 재출력 필요 = 출력 뒤 수정됨 + 출력 뒤 휴가현황 바뀜(휴가원만 printChanged)
+ * 주소의 출력 상태(?print=, 여러 번) 중 allowed 에 있는 것 (allowed 순서).
+ * 예전 값 reprint(재출력 필요 = 두 경우 모두)는 수정됨·휴가현황 바뀜을 모두 고른 것으로 (계정마다 기억한 필터)
+ */
+export function printFiltersFromParams(params: URLSearchParams, allowed: readonly PrintFilter[]): PrintFilter[] {
+  const values = params.getAll("print");
+  const picked = new Set(values.includes("reprint") ? [...values, "edited", "changed"] : values);
+  return allowed.filter((f) => picked.has(f));
+}
+
+/**
+ * 문서(휴가원·시간외근무 신청서)가 출력 상태 조건에 맞는지. 목록의 표시(ReprintBadge)와 같게 나눔:
+ * 출력 후 수정됨 = 출력 뒤 이 문서를 고침, 출력 후 휴가현황 바뀜 = 그 밖의 까닭으로 양식 숫자만 바뀜 (휴가원만 printChanged)
  */
 export function printMatches(
   r: Pick<LeaveRequest, "status" | "lastPrintedAt" | "updatedAt"> & { printChanged?: boolean },
   filter: PrintFilter,
 ): boolean {
-  const reprint = needsReprint(r) || !!r.printChanged;
-  if (filter === "done") return !!r.lastPrintedAt && !reprint;
+  const edited = needsReprint(r);
+  const changed = !edited && !!r.printChanged;
+  if (filter === "done") return !!r.lastPrintedAt && !edited && !changed;
   if (filter === "none") return !r.lastPrintedAt;
-  return reprint;
+  return filter === "edited" ? edited : changed;
 }
 
 interface LeaveListFilterProps {
@@ -72,7 +84,7 @@ export function LeaveListFilter(p: LeaveListFilterProps) {
     ...STATUS_CHIPS.filter(([v]) => v === p.status).map(([, label]) => ({
       key: "status",
       label,
-      remove: () => p.onStatusChange("all"),
+      remove: () => p.onStatusChange("active"),
     })),
     ...PRINT_OPTIONS.filter(([v]) => p.printFilters.includes(v)).map(([v, label]) => ({
       key: `p:${v}`,
@@ -90,7 +102,7 @@ export function LeaveListFilter(p: LeaveListFilterProps) {
           {types.row}
           <ChipRow label="신청 상태" empty="">
             {STATUS_CHIPS.map(([value, label]) => (
-              <Chip key={value} on={p.status === value} onClick={() => p.onStatusChange(p.status === value ? "all" : value)}>
+              <Chip key={value} on={p.status === value} onClick={() => p.onStatusChange(p.status === value ? "active" : value)}>
                 {label}
               </Chip>
             ))}

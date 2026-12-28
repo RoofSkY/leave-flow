@@ -396,6 +396,16 @@ export const leaveAppliedOnInput = z.object({
   appliedOn: dateString,
 });
 
+/** 일반 시간외근무 신청서 제출일만 수정 (적립은 그대로) */
+export const overtimeSubmittedOnInput = z.object({
+  submittedOn: dateString,
+});
+
+/** 시간외근무 신청서 출력. submittedOn: 일반 신청서의 제출일 (없으면 저장된 제출일 그대로, 미제출이면 오늘) */
+export const overtimePrintInput = z.object({
+  submittedOn: dateString.optional(),
+});
+
 export const leavePreviewInput = z.object({
   employeeId: idSchema,
   items: z.array(leaveRequestItemInput).max(20, "휴가 항목은 20개까지 추가할 수 있습니다."),
@@ -436,6 +446,8 @@ export const overtimeGeneralInput = z
     /** 상세내용이 기타일 때 내용 (그 밖에는 저장하지 않음) */
     categoryOther: trimmed(30, "기타 내용"),
     workDetails: trimmed(3000, "근무내역"),
+    /** 제출일. 생략하면 새 신청서는 미제출(출력할 때 정함), 수정은 그대로 */
+    submittedOn: dateString.optional(),
   })
   .refine((v) => v.workEndAt > v.workStartAt, {
     error: "근무 종료일시는 시작일시보다 뒤여야 합니다.",

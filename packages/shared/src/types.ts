@@ -429,7 +429,7 @@ export interface OvertimeRequest {
   workDetails: string;
   /** 요원·시상: 지급일자 */
   paidOn: string | null;
-  /** 일반: 제출일 = 처음 출력한 날 (null = 미제출) */
+  /** 일반: 제출일. 작성·수정할 때나 출력할 때 정함 (null = 미제출) */
   submittedOn: string | null;
   status: DocStatus;
   cancelledAt: string | null;

@@ -61,14 +61,14 @@ export function LeavePrintPage() {
               </span>
             )}
             {needsReprint(data.request) ? (
-              <span className="lf-print-warn">출력한 뒤에 수정되었습니다. 다시 출력해 결재를 받으세요.</span>
+              <span className="lf-print-warn">출력한 뒤에 수정되었습니다. 결재받은 종이를 고쳐 주세요.</span>
             ) : (
               data.request.printChanged && (
-                <span className="lf-print-warn">출력한 뒤에 휴가현황 숫자가 바뀌었습니다. 다시 출력해 결재를 받으세요.</span>
+                <span className="lf-print-warn">출력한 뒤에 휴가현황 숫자가 바뀌었습니다. 결재받은 종이를 고쳐 주세요.</span>
               )
             )}
             <span className="muted" style={{ fontSize: 13 }}>
-              최근 출력 {data.request.lastPrintedAt ? formatTimestamp(data.request.lastPrintedAt) : "없음"}
+              {data.request.lastPrintedAt ? `최근 출력 ${formatTimestamp(data.request.lastPrintedAt)}` : "출력 안 함"}
             </span>
           </>
         )

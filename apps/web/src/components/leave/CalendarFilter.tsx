@@ -1,6 +1,6 @@
 import type { Employee } from "@leave-flow/shared";
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { Button, ErrorText, Spinner } from "../ui/index.tsx";
+import { Badge, Button, ErrorText, Spinner } from "../ui/index.tsx";
 import { useCategories, useDepartments, useEmployees, useLeaveTypes } from "../../lib/queries.ts";
 import { CalendarXIcon, ChevronIcon, EyeIcon } from "../ui/icons.tsx";
 import { tint } from "./leaveQueries.ts";
@@ -18,6 +18,10 @@ export interface CalendarHidden {
 }
 
 export const NOTHING_HIDDEN: CalendarHidden = { departments: [], categories: [], employeeIds: [], leaveTypeIds: [] };
+
+/** 끈 소속·구분·직원·휴가 종류가 하나라도 있는지 (달력에 "일부 숨김" 표시) */
+export const isAnyHidden = (h: CalendarHidden) =>
+  h.departments.length + h.categories.length + h.employeeIds.length + h.leaveTypeIds.length > 0;
 
 export const isShown = (h: CalendarHidden, e: Pick<Employee, "id" | "department" | "category">) =>
   !h.employeeIds.includes(e.id) && !h.departments.includes(e.department) && !h.categories.includes(e.category);
@@ -201,8 +205,7 @@ export function CalendarFilterPanel({
   const leaveTypesQ = useLeaveTypes(true);
   const error = departmentsQ.error ?? categoriesQ.error ?? employeesQ.error ?? leaveTypesQ.error;
   const pending = departmentsQ.isPending || categoriesQ.isPending || employeesQ.isPending || leaveTypesQ.isPending;
-  const anyHidden =
-    hidden.departments.length + hidden.categories.length + hidden.employeeIds.length + hidden.leaveTypeIds.length > 0;
+  const anyHidden = isAnyHidden(hidden);
   const departmentNames = (departmentsQ.data ?? []).map((d) => d.name);
   const categoryNames = (categoriesQ.data ?? []).map((c) => c.name);
   const employeeIds = (employeesQ.data ?? []).map((e) => e.id);
@@ -218,6 +221,7 @@ export function CalendarFilterPanel({
     <section className="cal-filter" aria-label="필터">
       <div className="cal-filter-head">
         <h2 className="lf-side-title">필터</h2>
+        {anyHidden && <Badge tone="warning">일부 숨김</Badge>}
         <span className="spacer" />
         <Button size="sm" variant="ghost" disabled={!anyHidden} onClick={() => onChange(NOTHING_HIDDEN)}>
           모두 보이기

@@ -25,7 +25,7 @@ import {
   useToast,
 } from "../../components/ui/index.tsx";
 import { api, errorMessage } from "../../lib/api.ts";
-import { currentYear, formatDateKo } from "../../lib/format.ts";
+import { currentYear, formatDateKo, formatDateList } from "../../lib/format.ts";
 import { invalidateLeaveData, qk, useHolidays } from "../../lib/queries.ts";
 
 const label = (h: Holiday) => `${formatDateKo(h.date, true)} ${h.name}`;
@@ -73,7 +73,7 @@ export function HolidaysPage() {
       title: "공휴일·휴무일 삭제",
       message:
         `${label(h)}을(를) 삭제할까요?\n아직 지나지 않은 휴가원의 사용 시간이 다시 계산됩니다.` +
-        (h.source === "auto" ? "\n자동 등록된 공휴일은 '삭제된 자동 공휴일 보기'에서 되살릴 수 있습니다." : ""),
+        (h.source === "auto" ? "\n자동 등록된 공휴일은 '삭제된 자동 공휴일 보기'에서 복구할 수 있습니다." : ""),
       confirmLabel: "삭제",
       danger: true,
     });
@@ -89,14 +89,14 @@ export function HolidaysPage() {
 
   const onRestore = async (h: Holiday) => {
     const ok = await confirm({
-      title: "자동 공휴일 되살리기",
-      message: `${label(h)}을(를) 되살릴까요?\n아직 지나지 않은 휴가원의 사용 시간이 다시 계산됩니다.`,
-      confirmLabel: "되살리기",
+      title: "자동 공휴일 복구",
+      message: `${label(h)}을(를) 복구할까요?\n아직 지나지 않은 휴가원의 사용 시간이 다시 계산됩니다.`,
+      confirmLabel: "복구",
     });
     if (!ok) return;
     try {
       const result = await restore.mutateAsync(h);
-      toast(`${label(h)}을(를) 되살렸습니다.`);
+      toast(`${label(h)}을(를) 복구했습니다.`);
       await afterChange(result.recalculated);
     } catch (err) {
       toast(errorMessage(err), "error");
@@ -156,7 +156,7 @@ export function HolidaysPage() {
             <tbody>
               {rows.map((h) => (
                 <tr key={h.id} className={h.active ? undefined : "inactive"}>
-                  <td className="nowrap">{formatDateKo(h.date)}</td>
+                  <td className="nowrap">{formatDateList(h.date)}</td>
                   <td>
                     <span className="row wrap holiday-name">
                       {h.name}
@@ -174,7 +174,7 @@ export function HolidaysPage() {
                       </Button>
                     ) : (
                       <Button size="sm" disabled={busy} onClick={() => onRestore(h)}>
-                        되살리기
+                        복구
                       </Button>
                     )}
                   </td>

@@ -282,6 +282,7 @@ export function LeaveCalendar({
   onCreate,
   onOpenRequest,
   headerStart,
+  titleEnd,
   actions,
   headerEnd,
 }: {
@@ -300,6 +301,8 @@ export function LeaveCalendar({
   onOpenRequest: (requestId: number) => void;
   /** 머리 맨 왼쪽 */
   headerStart?: ReactNode;
+  /** 제목 바로 뒤 */
+  titleEnd?: ReactNode;
   /** 머리 오른쪽, 보기 단추 앞 */
   actions?: ReactNode;
   /** 머리 맨 오른쪽 */
@@ -530,6 +533,16 @@ export function LeaveCalendar({
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
+  // 옆 패널을 여닫으면 달력 칸만 넓어지거나 좁아지는데, FullCalendar 는 창 크기가 바뀔 때만 표 너비를 다시 잼
+  // → 칸 크기가 바뀌면 다시 재게 함 (안 하면 표가 예전 너비로 남음)
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => api()?.updateSize());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   // 휠: 한 칸에 한 주씩. 주 보기에서 시간표가 화면보다 길면 그 안에서 스크롤
   useEffect(() => {
     const el = bodyRef.current;
@@ -624,7 +637,8 @@ export function LeaveCalendar({
         )}
         <span className="lf-ev-title">
           {tag && <span className="lf-ev-tag">{tag}</span>}
-          {ev.employeeName} · {ev.leaveTypeName}
+          {ev.employeeName}
+          <span className="lf-ev-type"> · {ev.leaveTypeName}</span>
         </span>
       </div>
     );
@@ -702,6 +716,7 @@ export function LeaveCalendar({
       <div className="lf-cal-header">
         {headerStart}
         <h1 className="lf-cal-title">{title}</h1>
+        {titleEnd}
         {eventsQ.isFetching && <span className="spinner lf-cal-spinner" aria-label="불러오는 중" />}
         <span className="spacer" />
         {actions}

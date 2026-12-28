@@ -28,7 +28,7 @@ import {
   useToast,
 } from "../../components/ui/index.tsx";
 import { api, errorMessage, qs } from "../../lib/api.ts";
-import { currentYear, formatDateKo } from "../../lib/format.ts";
+import { currentYear, formatDateKo, formatDateList } from "../../lib/format.ts";
 import { invalidateLeaveData, qk, useEmployees, useLeaveTypes } from "../../lib/queries.ts";
 import { useSaveFilter, useSavedFilter } from "../../lib/savedFilters.ts";
 import "./masters.css";
@@ -68,9 +68,8 @@ export function GrantsPage() {
   const employeeId = filter.employeeIds.length === 1 ? filter.employeeIds[0]! : null;
   const leaveTypeId = typeIds.length === 1 ? typeIds[0]! : null;
   const selectedEmployee = employeeId !== null ? employeeById.get(employeeId) : undefined;
-  // 잔여 요약은 기간이 끝나는 해 기준, 기간이 여러 해에 걸치면 부여일에 연도도 표시
+  // 잔여 요약은 기간이 끝나는 해 기준
   const summaryYear = Number(period.to.slice(0, 4));
-  const multiYear = period.from.slice(0, 4) !== period.to.slice(0, 4);
 
   const remove = useMutation({
     mutationFn: (g: Grant) => api.del<void>(`/api/grants/${g.id}`),
@@ -110,6 +109,15 @@ export function GrantsPage() {
         }
       />
 
+      {!employees.isPending && !employees.error && !allEmployees.some((e) => e.active) && (
+        <div className="masters-section">
+          <Callout tone="warning">
+            <span>
+              활성 직원이 없습니다. <Link to="/admin/employees">직원</Link>을 먼저 등록하세요.
+            </span>
+          </Callout>
+        </div>
+      )}
       {!leaveTypes.isPending && allTypes.length === 0 && (
         <div className="masters-section">
           <Callout tone="warning">
@@ -179,7 +187,7 @@ export function GrantsPage() {
                 const type = typeById.get(g.leaveTypeId);
                 return (
                   <tr key={g.id}>
-                    <td className="nowrap">{formatDateKo(g.grantDate, multiYear)}</td>
+                    <td className="nowrap">{formatDateList(g.grantDate)}</td>
                     <td>
                       <span className="cell-name">
                         {emp && <ColorDot color={emp.color} />}

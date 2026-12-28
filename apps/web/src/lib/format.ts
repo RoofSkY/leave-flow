@@ -23,6 +23,19 @@ export function formatRangeKo(startAt: string, endAt: string, withYear = false):
   return `${formatDateTimeKo(startAt, withYear)} ~ ${formatDateTimeKo(endAt, withYear)}`;
 }
 
+/** 목록(표)의 날짜: "2026-10-01" → "2026.10.01 (목)" */
+export function formatDateList(date: string): string {
+  return `${date.slice(0, 10).replaceAll("-", ".")} (${WEEKDAY_LABELS[weekdayOf(date.slice(0, 10))]})`;
+}
+
+/** 목록(표)의 기간: 같은 날이면 "2026.10.01 (목) 10:00~19:00" */
+export function formatRangeList(startAt: string, endAt: string): string {
+  const start = `${formatDateList(startAt)} ${startAt.slice(11, 16)}`;
+  return startAt.slice(0, 10) === endAt.slice(0, 10)
+    ? `${start}~${endAt.slice(11, 16)}`
+    : `${start} ~ ${formatDateList(endAt)} ${endAt.slice(11, 16)}`;
+}
+
 /** 기록 일시 "2026-10-19 09:00:00" → "2026.10.19 09:00" */
 export function formatTimestamp(ts: string | null | undefined): string {
   if (!ts) return "-";

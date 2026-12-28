@@ -3,10 +3,20 @@ import type { AuthState } from "@leave-flow/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { UNAUTHORIZED_EVENT, api, errorMessage } from "../../lib/api.ts";
-import { AUTH_KEY, MeContext, applyAuthState, logout, useMe } from "../../lib/auth.tsx";
+import { AUTH_KEY, MeContext, applyAuthState, useLogout, useMe } from "../../lib/auth.tsx";
 import { useSavedFiltersQuery } from "../../lib/savedFilters.ts";
 import { EyeIcon, LockIcon, UserIcon } from "../ui/icons.tsx";
-import { Button, Checkbox, ErrorText, Field, Modal, Spinner, TextInput, useToast } from "../ui/index.tsx";
+import {
+  Button,
+  Checkbox,
+  ErrorText,
+  Field,
+  Modal,
+  Spinner,
+  TextInput,
+  useGuardedClose,
+  useToast,
+} from "../ui/index.tsx";
 import "./auth.css";
 
 /** 로그인 상태에 따라 화면을 고름. 로그인하고 비밀번호도 바꾼 뒤에만 children(프로그램 화면) */
@@ -169,6 +179,7 @@ function LoginPage() {
 /** 처음 로그인한 계정(admin, 관리자가 추가한 계정), 비밀번호를 초기화한 계정: 새 비밀번호를 정해야 화면이 열림 */
 function ForcedPasswordPage() {
   const qc = useQueryClient();
+  const logout = useLogout();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirmNext, setConfirmNext] = useState("");
@@ -212,7 +223,7 @@ function ForcedPasswordPage() {
         </button>
       </form>
       <div className="auth-links">
-        <button type="button" className="auth-link" onClick={() => void logout(qc)}>
+        <button type="button" className="auth-link" onClick={() => void logout()}>
           로그아웃
         </button>
       </div>
@@ -233,6 +244,8 @@ export function AccountModal({ onClose }: { onClose: () => void }) {
   const [confirmNext, setConfirmNext] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // 지금 비밀번호는 브라우저가 자동으로 채울 수 있어 비교에서 뺌
+  const requestClose = useGuardedClose({ loginId, next, confirmNext }, onClose, busy);
 
   const save = async () => {
     const idChanged = loginId.trim() !== openedLoginId;
@@ -268,10 +281,10 @@ export function AccountModal({ onClose }: { onClose: () => void }) {
     <Modal
       open
       title="계정 설정"
-      onClose={onClose}
+      onClose={requestClose}
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
+          <Button onClick={requestClose} disabled={busy}>
             닫기
           </Button>
           <Button variant="primary" onClick={() => void save()} disabled={busy}>

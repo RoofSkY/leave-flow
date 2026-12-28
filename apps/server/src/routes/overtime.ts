@@ -5,6 +5,7 @@ import { badRequest } from "../lib/errors.ts";
 import { clientIp, dateQuery, parseId, queryInt, queryStr } from "../lib/http.ts";
 import {
   cancelOvertime,
+  changeOvertimeSubmittedOn,
   createOvertime,
   findOvertime,
   listOvertime,
@@ -40,6 +41,11 @@ export function registerOvertimeRoutes(app: FastifyInstance, ctx: AppContext): v
 
   app.put("/overtime/:id", async (req) => updateOvertime(ctx, clientIp(req), parseId(req.params), req.body));
 
+  // 일반: 제출일만 수정 (출력했으면 종이와 달라지므로 수정됨으로 표시)
+  app.put("/overtime/:id/submitted-on", async (req) =>
+    changeOvertimeSubmittedOn(ctx, clientIp(req), parseId(req.params), req.body),
+  );
+
   app.post("/overtime/:id/cancel", async (req) => cancelOvertime(ctx, clientIp(req), parseId(req.params)));
 
   app.post("/overtime/:id/restore", async (req) => restoreOvertime(ctx, clientIp(req), parseId(req.params)));
@@ -49,6 +55,6 @@ export function registerOvertimeRoutes(app: FastifyInstance, ctx: AppContext): v
     overtimePrintData(ctx, findOvertime(ctx.db, parseId(req.params))),
   );
 
-  // 출력 기록 (일반은 첫 출력 때 제출일 기록)
-  app.post("/overtime/:id/print", async (req) => printOvertime(ctx, clientIp(req), parseId(req.params)));
+  // 출력 기록 (일반은 고른 제출일도 기록)
+  app.post("/overtime/:id/print", async (req) => printOvertime(ctx, clientIp(req), parseId(req.params), req.body));
 }

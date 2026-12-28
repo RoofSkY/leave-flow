@@ -12,10 +12,23 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { ApiRequestError, errorMessage } from "../../lib/api.ts";
+import { useMe } from "../../lib/auth.tsx";
 import { localToday } from "../../lib/format.ts";
 import { invalidateLeaveData, useEmployees } from "../../lib/queries.ts";
 import { DateInput } from "../form/index.tsx";
-import { Button, Callout, ColorDot, EmptyState, Modal, Select, Spinner, TextInput, Textarea, useToast } from "../ui/index.tsx";
+import {
+  Button,
+  Callout,
+  ColorDot,
+  EmptyState,
+  Modal,
+  Select,
+  Spinner,
+  TextInput,
+  Textarea,
+  useGuardedClose,
+  useToast,
+} from "../ui/index.tsx";
 import { overtimeApi, useAccrualTypes } from "./api.ts";
 import { AccrualTypeSelect, CategoryRadios, FieldGroup } from "./FieldGroup.tsx";
 import { KIND_LABEL, targetDays, withJosa } from "./labels.ts";
@@ -48,6 +61,7 @@ export function SoldierOvertimeEditor({
   /** 저장 성공 직후 (닫기 전) 저장된 신청서로 호출 */
   onSaved?: (saved: OvertimeRequest) => void;
 }) {
+  const me = useMe();
   const qc = useQueryClient();
   const toast = useToast();
   const employees = useEmployees(true);
@@ -85,6 +99,7 @@ export function SoldierOvertimeEditor({
   });
   const [showErrors, setShowErrors] = useState(false);
   const [saving, setSaving] = useState(false);
+  const requestClose = useGuardedClose({ paidOn, targets, category, customDetails }, onClose, saving);
 
   // 새로 고를 수 있는 대상은 구분이 사회복무요원 특별휴가 대상인 활성 직원 (수정 중이면 원래 대상도 보여 줌)
   const agents = (employees.data ?? []).filter(
@@ -177,7 +192,7 @@ export function SoldierOvertimeEditor({
       toast(
         request
           ? "수정했습니다. 적립된 휴가도 함께 수정했습니다."
-          : `저장했습니다. ${withJosa(accrual.namesOf(saved.targets) || "휴가", "이", "가")} 적립되었습니다.`,
+          : `저장했습니다. ${withJosa(accrual.namesOf(saved.targets) || "휴가", "이", "가")} 적립되었습니다. 상세 화면에서 출력할 수 있습니다.`,
       );
       onSaved?.(saved);
       onClose();
@@ -193,11 +208,13 @@ export function SoldierOvertimeEditor({
     <Modal
       open
       size="lg"
-      title={request ? `${KIND_LABEL[kind]} 신청서 수정` : `새 ${KIND_LABEL[kind]} 신청서`}
-      onClose={onClose}
+      title={request ? `${KIND_LABEL[kind]} 신청서 수정` : `${KIND_LABEL[kind]} 신청서 작성`}
+      onClose={requestClose}
       footer={
         <>
-          <Button onClick={onClose}>닫기</Button>
+          <Button onClick={requestClose} disabled={saving}>
+            닫기
+          </Button>
           <Button variant="primary" onClick={save} disabled={saving}>
             {saving ? "저장 중…" : "저장"}
           </Button>
@@ -233,9 +250,13 @@ export function SoldierOvertimeEditor({
             <Spinner />
           ) : agents.length === 0 ? (
             <EmptyState title="사회복무요원 특별휴가 대상 구분인 직원이 없습니다.">
-              <Link to="/admin/settings">
-                관리 &gt; 설정의 구분에서 &apos;사회복무요원 특별휴가 대상&apos;을 켜고, 직원에게 그 구분을 정하세요.
-              </Link>
+              {me.isAdmin ? (
+                <Link to="/admin/settings">
+                  관리 &gt; 설정의 구분에서 &apos;사회복무요원 특별휴가 대상&apos;을 켜고, 직원에게 그 구분을 정하세요.
+                </Link>
+              ) : (
+                "관리자에게 등록을 요청하세요."
+              )}
             </EmptyState>
           ) : (
             <div className="ot-agent-list">

@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AbsencePanel } from "../components/leave/AbsencePanel.tsx";
 import { MonthCalendar } from "../components/form/DatePicker.tsx";
-import { CalendarFilterPanel, NOTHING_HIDDEN, type FilterItem } from "../components/leave/CalendarFilter.tsx";
+import { CalendarFilterPanel, NOTHING_HIDDEN, isAnyHidden, type FilterItem } from "../components/leave/CalendarFilter.tsx";
 import { FilterLeaveList } from "../components/leave/FilterLeaveList.tsx";
 import { SidebarIcon } from "../components/ui/icons.tsx";
 import { LeaveCalendar, ShortcutGuide, type CalendarFocus, type EditorPrefill } from "../components/leave/LeaveCalendar.tsx";
@@ -126,6 +126,20 @@ export function CalendarPage() {
           >
             <SidebarIcon side="left" />
           </Button>
+        }
+        titleEnd={
+          // 왼쪽 패널을 닫아도 필터로 숨긴 휴가가 있는 것을 알 수 있게 (열려 있으면 패널의 필터 제목 옆에 표시)
+          !leftOpen &&
+          isAnyHidden(hidden) && (
+            <button
+              type="button"
+              className="badge badge-warning lf-cal-hidden"
+              title="필터로 숨긴 휴가가 있습니다. 누르면 필터를 엽니다."
+              onClick={() => setLeftOpen(true)}
+            >
+              일부 숨김
+            </button>
+          )
         }
         actions={
           <Button variant="primary" onClick={() => openEditor({ mode: "create" })}>

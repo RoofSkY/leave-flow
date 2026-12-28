@@ -4,7 +4,6 @@ import type { SetURLSearchParams } from "react-router";
 import { currentYear } from "../../lib/format.ts";
 import { useCategories, useDepartments, useEmployees } from "../../lib/queries.ts";
 import { DateInput } from "./index.tsx";
-import { YearSelect } from "../admin-reports/YearSelect.tsx";
 import { Button, ColorDot, ErrorText, Spinner } from "../ui/index.tsx";
 import { CloseIcon, FilterIcon, ResetIcon } from "../ui/icons.tsx";
 import { filterMatches, type EmployeeFilterValue } from "./EmployeeFilter.tsx";
@@ -139,19 +138,6 @@ export function usePeriodParams(params: URLSearchParams, setParams: SetURLSearch
     : [];
 
   return { from, to, setPeriod, row, picked };
-}
-
-/** 연도 기간 줄(직접 입력)과, 올해가 아니면 고른 조건 칩 (사용 현황·잔여 현황) */
-export function useYearFilter(year: number, setYear: (year: number) => void) {
-  const reset = () => setYear(currentYear());
-  const row = (
-    <div className="lf-filter-row" role="group" aria-label="기간">
-      <span className="lf-filter-label">기간</span>
-      <YearSelect value={year} onChange={setYear} />
-    </div>
-  );
-  const picked: PickedChip[] = year !== currentYear() ? [{ key: "year", label: `${year}년`, remove: reset }] : [];
-  return { row, picked, reset };
 }
 
 /**

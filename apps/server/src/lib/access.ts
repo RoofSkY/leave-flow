@@ -72,6 +72,7 @@ const RULES: Record<string, Access> = {
   "GET /overtime/:id/print-data": "member",
   "POST /overtime": "member",
   "PUT /overtime/:id": "member",
+  "PUT /overtime/:id/submitted-on": "member",
   "POST /overtime/:id/cancel": "member",
   "POST /overtime/:id/restore": "member",
   "POST /overtime/:id/print": "member",

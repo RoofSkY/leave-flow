@@ -21,13 +21,13 @@ import {
   useDepartmentGroups,
   type UsageRow,
 } from "../components/admin-reports/ReportExport.tsx";
+import { YearSelect } from "../components/admin-reports/YearSelect.tsx";
 import {
   FilterButton,
   FilterPanel,
   FilterSection,
   PickedChips,
   useEmployeeChips,
-  useYearFilter,
 } from "../components/form/ChipFilter.tsx";
 import {
   NO_FILTER,
@@ -38,6 +38,7 @@ import {
 } from "../components/form/EmployeeFilter.tsx";
 import { Checkbox, ColorDot, EmptyState, ErrorText, PageHeader, Spinner, TextInput } from "../components/ui/index.tsx";
 import { api, qs } from "../lib/api.ts";
+import { useMe } from "../lib/auth.tsx";
 import { currentYear, expiryNote } from "../lib/format.ts";
 import { qk } from "../lib/queries.ts";
 import { useRememberedParams } from "../lib/savedFilters.ts";
@@ -198,6 +199,7 @@ function BalanceTable({ rows, types, year }: { rows: UsageRow[]; types: LeaveTyp
 
 /** 직원별 휴가 종류 잔여를 한눈에 (모든 직원이 볼 수 있는 화면) */
 export function BalancesPage() {
+  const me = useMe();
   // 연도·필터·이름 검색·비활성 포함은 주소에 둠 → 직원별 기록에서 [뒤로] 하면 그대로 돌아옴
   const [params, setParams] = useSearchParams();
   // 소속·구분·직원·비활성 포함은 계정마다 기억 (연도·이름 검색은 빼고)
@@ -219,8 +221,6 @@ export function BalancesPage() {
   const setFilter = (f: EmployeeFilterValue) => setParams((prev) => withFilterParams(prev, f), { replace: true });
   const [filterOpen, setFilterOpen] = useState(false);
   const employeeChips = useEmployeeChips(filter, setFilter);
-  const yearFilter = useYearFilter(year, setYear);
-  const picked = [...employeeChips.picked, ...yearFilter.picked];
   const search = params.get("q") ?? "";
   const setSearch = (value: string) => setParam("q", value || null);
   const showInactive = params.get("inactive") === "1";
@@ -261,8 +261,9 @@ export function BalancesPage() {
       />
       <ReportPrintHeader title={reportTitle} subtitle={reportSubtitle} />
       <div className="bal-toolbar no-print">
+        <YearSelect value={year} onChange={setYear} />
         <FilterButton
-          count={picked.length}
+          count={employeeChips.picked.length}
           open={filterOpen}
           onToggle={() => setFilterOpen((v) => !v)}
         />
@@ -278,21 +279,10 @@ export function BalancesPage() {
       </div>
       <FilterPanel open={filterOpen}>
         <FilterSection>{employeeChips.rows}</FilterSection>
-        <FilterSection>{yearFilter.row}</FilterSection>
       </FilterPanel>
       <PickedChips
-        items={picked}
-        onResetAll={() =>
-          // 주소를 한 번에 바꿈 (setParams 를 잇달아 부르면 앞의 변경이 덮임)
-          setParams(
-            (prev) => {
-              const next = withFilterParams(prev, NO_FILTER);
-              next.delete("year");
-              return next;
-            },
-            { replace: true },
-          )
-        }
+        items={employeeChips.picked}
+        onResetAll={() => setFilter(NO_FILTER)}
       />
 
       {usage.isPending ? (
@@ -301,7 +291,7 @@ export function BalancesPage() {
         <ErrorText error={usage.error} />
       ) : !report || report.leaveTypes.length === 0 ? (
         <EmptyState title="등록된 휴가 종류가 없습니다.">
-          <Link to="/admin/leave-types">휴가 종류 등록하기</Link>
+          {me.isAdmin ? <Link to="/admin/leave-types">휴가 종류 등록하기</Link> : "관리자에게 등록을 요청하세요."}
         </EmptyState>
       ) : rows.length === 0 ? (
         <EmptyState title={report.rows.length === 0 ? "직원이 없습니다." : "조건에 맞는 직원이 없습니다."} />

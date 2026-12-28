@@ -1,7 +1,8 @@
-import { dayMinutesOf, formatLeaveMinutes, formatPeriod, type LeaveRequest } from "@leave-flow/shared";
+import { dayMinutesOf, formatLeaveMinutes, type LeaveRequest } from "@leave-flow/shared";
 import { Badge, Button, ColorDot, ErrorText, Spinner } from "../ui/index.tsx";
 import type { FilterItem } from "./CalendarFilter.tsx";
 import { CalendarXIcon } from "../ui/icons.tsx";
+import { formatRangeList } from "../../lib/format.ts";
 import { requestPeriods, useLeaveRequestPages } from "./leaveQueries.ts";
 import { ReprintBadge } from "./ReprintBadge.tsx";
 
@@ -23,7 +24,7 @@ function LeaveCard({ r, showName, onOpen }: { r: LeaveRequest; showName: boolean
       {requestPeriods(r).map((p) => (
         <span key={p.key} className="lf-card-period">
           <strong className="lf-card-type">{p.typeName}</strong>
-          <span className="lf-card-when">{formatPeriod(p.startAt, p.endAt)}</span>
+          <span className="lf-card-when">{formatRangeList(p.startAt, p.endAt)}</span>
         </span>
       ))}
       <span className="lf-card-tags">

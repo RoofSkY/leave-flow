@@ -18,6 +18,7 @@ import {
   useDepartmentGroups,
   type UsageRow,
 } from "../../components/admin-reports/ReportExport.tsx";
+import { YearSelect } from "../../components/admin-reports/YearSelect.tsx";
 import {
   FilterButton,
   FilterPanel,
@@ -25,7 +26,6 @@ import {
   PickedChips,
   useEmployeeChips,
   useLeaveTypeChips,
-  useYearFilter,
 } from "../../components/form/ChipFilter.tsx";
 import { NO_FILTER, useEmployeeFilterMatch } from "../../components/form/EmployeeFilter.tsx";
 import { Badge, ColorDot, EmptyState, ErrorText, PageHeader, Spinner } from "../../components/ui/index.tsx";
@@ -147,8 +147,7 @@ export function UsagePage() {
     queryFn: () => api.get<UsageReport>(`/api/usage${qs({ year })}`),
   });
   const report = usage.data;
-  // 칩 필터: 소속·구분·직원은 행, 휴가 종류는 열을 화면에서 거름. 기간은 연도 단위 (기본은 올해).
-  // 연도 말고는 계정마다 기억
+  // 칩 필터: 소속·구분·직원은 행, 휴가 종류는 열을 화면에서 거름. 계정마다 기억 (연도는 빼고)
   const saved = useSavedFilter("usage", { employee: NO_FILTER, typeIds: [] as number[] });
   const [filter, setFilter] = useState(saved.employee);
   const [typeIds, setTypeIds] = useState(saved.typeIds);
@@ -157,8 +156,7 @@ export function UsagePage() {
   const matches = useEmployeeFilterMatch(filter);
   const employeeChips = useEmployeeChips(filter, setFilter);
   const typeChips = useLeaveTypeChips(report?.leaveTypes ?? [], typeIds, setTypeIds, employeeChips.selected);
-  const yearFilter = useYearFilter(year, setYear);
-  const picked = [...employeeChips.picked, ...typeChips.picked, ...yearFilter.picked];
+  const picked = [...employeeChips.picked, ...typeChips.picked];
   const leaveTypes = (report?.leaveTypes ?? []).filter((t) => typeIds.length === 0 || typeIds.includes(t.id));
   const rows = (report?.rows ?? []).filter((r) => matches(r.employee.id));
   // 소속마다 표 하나. 고른 종류가 하나도 없는 소속은 뺌
@@ -177,19 +175,18 @@ export function UsagePage() {
       />
       <ReportPrintHeader title={reportTitle} subtitle={reportSubtitle} />
       <div className="report-toolbar no-print">
+        <YearSelect value={year} onChange={setYear} />
         <FilterButton count={picked.length} open={filterOpen} onToggle={() => setFilterOpen((v) => !v)} />
       </div>
       <FilterPanel open={filterOpen}>
         <FilterSection>{employeeChips.rows}</FilterSection>
         <FilterSection>{typeChips.row}</FilterSection>
-        <FilterSection>{yearFilter.row}</FilterSection>
       </FilterPanel>
       <PickedChips
         items={picked}
         onResetAll={() => {
           setFilter(NO_FILTER);
           setTypeIds([]);
-          yearFilter.reset();
         }}
       />
 

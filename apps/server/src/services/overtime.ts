@@ -1,5 +1,5 @@
 // 시간외근무 신청서: 저장·수정·취소·복구·출력과 휴가 적립(부여 내역 자동 생성).
-// 적립 규칙: 저장할 때 (부여일 = 일반은 근무일, 요원·시상은 지급일자). 대상자마다 부여 1건. 일반은 처음 출력할 때 제출일만 기록.
+// 적립 규칙: 저장할 때 (부여일 = 일반은 근무일, 요원·시상은 지급일자). 대상자마다 부여 1건. 일반의 제출일은 저장하거나 출력할 때 정하고, 적립과는 무관.
 // 적립 종류: 신청서에서 대상자마다 고른 종류 (저장할 때 대상자마다 기록).
 import {
   LEAVE_STEP_MINUTES,
@@ -11,7 +11,9 @@ import {
   leaveTypeAppliesTo,
   overtimeAwardInput,
   overtimeGeneralInput,
+  overtimePrintInput,
   overtimeSoldierInput,
+  overtimeSubmittedOnInput,
   parseDateTime,
   yearOf,
   type DocStatus,
@@ -33,6 +35,9 @@ const GRANT_NOTE: Record<Exclude<OvertimeKind, "general">, string> = {
   soldier: "사회복무요원 특별휴가",
   award: "사회복무요원 특별휴가(시상)",
 };
+
+const EDITED_BY_OTHER = "다른 사람이 이 신청서를 먼저 수정했습니다. 창을 닫고 다시 열어 바뀐 내용을 확인한 뒤 수정하세요.";
+const NO_SUBMITTED_ON = "제출일은 일반 시간외근무 신청서에만 있습니다.";
 
 interface TargetInput {
   employeeId: number;
@@ -112,10 +117,10 @@ export function createOvertime(ctx: AppContext, ip: string, body: unknown): Over
     const id = execute(
       db,
       `INSERT INTO overtime_requests (kind, work_start_at, work_end_at, cumulative_note, category, category_other,
-         work_details, paid_on, status, created_at, updated_at)
+         work_details, paid_on, submitted_on, status, created_at, updated_at)
        VALUES (:kind, :work_start_at, :work_end_at, :cumulative_note, :category, :category_other,
-         :work_details, :paid_on, 'active', :now, :now)`,
-      { ...docColumns(input), kind: input.kind, now },
+         :work_details, :paid_on, :submitted_on, 'active', :now, :now)`,
+      { ...docColumns(input), submitted_on: submittedOnOf(input) ?? null, kind: input.kind, now },
     ).lastInsertRowid;
     writeTargets(db, id, targets);
     const accrued = syncGrants(db, id, now);
@@ -148,21 +153,52 @@ export function updateOvertime(ctx: AppContext, ip: string, id: number, body: un
     assertNoDeletedTarget(before);
     if (before.kind !== input.kind) throw badRequest("신청서 종류는 바꿀 수 없습니다.");
     // 수정 창을 연 뒤 다른 사람이 먼저 고쳤으면 덮어쓰지 않음
-    if (baseUpdatedAt !== before.updatedAt) {
-      throw conflict("다른 사람이 이 신청서를 먼저 수정했습니다. 창을 닫고 다시 열어 바뀐 내용을 확인한 뒤 수정하세요.");
-    }
+    if (baseUpdatedAt !== before.updatedAt) throw conflict(EDITED_BY_OTHER);
     const targets = resolveTargets(db, input, before);
     const now = ctx.now();
     execute(
       db,
       `UPDATE overtime_requests SET work_start_at = :work_start_at, work_end_at = :work_end_at,
          cumulative_note = :cumulative_note, category = :category, category_other = :category_other,
-         work_details = :work_details, paid_on = :paid_on, updated_at = :now
+         work_details = :work_details, paid_on = :paid_on, submitted_on = :submitted_on, updated_at = :now
        WHERE id = :id`,
-      { ...docColumns(input), now, id },
+      { ...docColumns(input), submitted_on: submittedOnOf(input) ?? before.submittedOn, now, id },
     );
     writeTargets(db, id, targets);
     syncGrants(db, id, now);
+    const after = findOvertime(db, id);
+    const note = submitNote(before.submittedOn, after.submittedOn);
+    writeAudit(
+      db,
+      ip,
+      {
+        entity: "overtime_request",
+        entityId: id,
+        employeeId: soleEmployeeId(after),
+        action: "update",
+        summary: `${describe(after)} 수정${after.accrued ? " (적립도 함께 수정)" : ""}${note && `, ${note}`}`,
+        before,
+        after,
+      },
+      now,
+    );
+    return after;
+  });
+}
+
+/** 일반: 제출일만 수정 (적립은 그대로). 휴가원의 제출일 수정과 같이 취소됐거나 영구 삭제된 직원이 든 신청서도 됨 */
+export function changeOvertimeSubmittedOn(ctx: AppContext, ip: string, id: number, body: unknown): OvertimeRequest {
+  const { submittedOn } = parseInput(overtimeSubmittedOnInput, body);
+  const { baseUpdatedAt } = parseInput(editBaseInput, body);
+  const db = ctx.db;
+  return transaction(db, () => {
+    const before = findOvertime(db, id);
+    if (before.kind !== "general") throw badRequest(NO_SUBMITTED_ON);
+    if (!before.submittedOn) throw conflict("아직 제출하지 않은 신청서입니다. 제출일은 수정 창이나 출력 화면에서 정하세요.");
+    if (baseUpdatedAt !== before.updatedAt) throw conflict(EDITED_BY_OTHER);
+    if (submittedOn === before.submittedOn) return before;
+    const now = ctx.now();
+    execute(db, "UPDATE overtime_requests SET submitted_on = ?, updated_at = ? WHERE id = ?", [submittedOn, now, id]);
     const after = findOvertime(db, id);
     writeAudit(
       db,
@@ -172,7 +208,7 @@ export function updateOvertime(ctx: AppContext, ip: string, id: number, body: un
         entityId: id,
         employeeId: soleEmployeeId(after),
         action: "update",
-        summary: `${describe(after)} 수정${after.accrued ? " (적립도 함께 수정)" : ""}`,
+        summary: `${describe(after)} 제출일 수정 ${formatDotDate(before.submittedOn)} → ${formatDotDate(submittedOn)}`,
         before,
         after,
       },
@@ -246,18 +282,27 @@ export function restoreOvertime(ctx: AppContext, ip: string, id: number): Overti
   });
 }
 
-/** 출력 기록. 미제출 일반 신청서는 이때 제출일(양식의 제출일자)을 오늘로 정함 (적립은 저장할 때 이미 함) */
-export function printOvertime(ctx: AppContext, ip: string, id: number): OvertimePrintData {
+/**
+ * 출력 기록. 일반은 고른 제출일(양식의 제출일자)도 저장: 고르지 않았으면 저장된 제출일 그대로, 미제출이면 오늘
+ * (적립은 저장할 때 이미 함)
+ */
+export function printOvertime(ctx: AppContext, ip: string, id: number, body: unknown): OvertimePrintData {
+  const picked = parseInput(overtimePrintInput, body ?? {}).submittedOn;
   const db = ctx.db;
   return transaction(db, () => {
     const before = findOvertime(db, id);
     if (before.status === "cancelled") throw conflict("취소된 신청서는 출력할 수 없습니다.");
+    if (before.kind !== "general" && picked !== undefined) throw badRequest(NO_SUBMITTED_ON);
     const now = ctx.now();
-    if (before.kind === "general" && !before.submittedOn) {
-      execute(db, "UPDATE overtime_requests SET submitted_on = ? WHERE id = ?", [ctx.today(), id]);
+    if (before.kind === "general") {
+      const submittedOn = picked ?? before.submittedOn ?? ctx.today();
+      if (submittedOn !== before.submittedOn) {
+        execute(db, "UPDATE overtime_requests SET submitted_on = ? WHERE id = ?", [submittedOn, id]);
+      }
     }
     recordPrint(db, "overtime", id, now);
     const after = findOvertime(db, id);
+    const note = submitNote(before.submittedOn, after.submittedOn);
     writeAudit(
       db,
       ip,
@@ -266,7 +311,7 @@ export function printOvertime(ctx: AppContext, ip: string, id: number): Overtime
         entityId: id,
         employeeId: soleEmployeeId(after),
         action: "print",
-        summary: `${describe(after)} 출력`,
+        summary: `${describe(after)} 출력${note && ` (${note})`}`,
         // 대상이 여러 명이면 employee_id 가 비므로, 나중에 대상이 바뀌어도 직원 필터로 찾을 수 있게 출력 당시 대상을 남김
         after: { targets: after.targets.map((t) => ({ employeeId: t.employeeId })) },
       },
@@ -300,10 +345,19 @@ function docColumns(input: OvertimeInput) {
       };
 }
 
-/** 영구 삭제된 직원이 들어 있는 신청서는 보기·출력만 */
+/** 보낸 제출일 (일반만. 보내지 않았으면 undefined) */
+const submittedOnOf = (input: OvertimeInput) => (input.kind === "general" ? input.submittedOn : undefined);
+
+/** 이력에 남길 제출일 변화 (그대로면 빈 글자) */
+function submitNote(before: string | null, after: string | null): string {
+  if (!after || after === before) return "";
+  return `제출일 ${before ? `${formatDotDate(before)} → ` : ""}${formatDotDate(after)}`;
+}
+
+/** 영구 삭제된 직원이 들어 있는 신청서는 보기·출력·제출일 수정만 */
 function assertNoDeletedTarget(req: OvertimeRequest): void {
   if (req.targets.some((t) => t.employeeDeleted)) {
-    throw conflict("영구 삭제된 직원이 들어 있는 신청서는 수정·취소·복구할 수 없습니다. (보기·출력만 가능)");
+    throw conflict("영구 삭제된 직원이 들어 있는 신청서는 수정·취소·복구할 수 없습니다. (보기·출력·제출일 수정만 가능)");
   }
 }
 

@@ -15,7 +15,7 @@ import { api, errorMessage } from "../../lib/api.ts";
 import { formatHoursKo } from "../../lib/format.ts";
 import { invalidateLeaveData, useCategories, useDepartments, useSettings } from "../../lib/queries.ts";
 import { PhoneInput, TimeSelect, allDayTimes } from "../form/index.tsx";
-import { Button, Callout, Field, Modal, Select, TextInput, useToast } from "../ui/index.tsx";
+import { Button, Callout, Field, Modal, Select, TextInput, useGuardedClose, useToast } from "../ui/index.tsx";
 import { apiFieldErrors, checkInput, type FieldErrors } from "./formErrors.ts";
 import { ApprovalRoleChips, ColorPicker, FieldGroup, WeekdayChips, pickUnusedColor } from "./inputs.tsx";
 
@@ -115,6 +115,13 @@ export function EmployeeFormModal({
     },
   });
 
+  // 새 직원의 근무시간은 고치기 전까지 설정의 기본값이라 (늦게 불러와 바뀔 수 있음) 비교에서 뺌
+  const requestClose = useGuardedClose(
+    employee || workTouched.current ? form : { ...form, workStart: "", workEnd: "" },
+    onClose,
+    save.isPending,
+  );
+
   const submit = () => {
     const r = checkInput(employeeInput, form);
     if (!r.ok) {
@@ -131,10 +138,12 @@ export function EmployeeFormModal({
     <Modal
       open
       title={employee ? "직원 정보 수정" : "직원 추가"}
-      onClose={onClose}
+      onClose={requestClose}
       footer={
         <>
-          <Button onClick={onClose}>취소</Button>
+          <Button onClick={requestClose} disabled={save.isPending}>
+            닫기
+          </Button>
           <Button variant="primary" type="submit" form={formId} disabled={save.isPending}>
             {save.isPending ? "저장 중…" : "저장"}
           </Button>

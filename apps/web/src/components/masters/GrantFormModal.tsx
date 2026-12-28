@@ -19,7 +19,7 @@ import { api, errorMessage } from "../../lib/api.ts";
 import { formatDateKo } from "../../lib/format.ts";
 import { invalidateLeaveData } from "../../lib/queries.ts";
 import { DateInput, EmployeeMultiSelect, EmployeeSelect, LeaveTypeSelect } from "../form/index.tsx";
-import { Button, Field, Modal, TextInput, useConfirm, useToast } from "../ui/index.tsx";
+import { Button, Field, Modal, TextInput, useConfirm, useGuardedClose, useToast } from "../ui/index.tsx";
 import { apiFieldErrors, checkInput, type FieldErrors } from "./formErrors.ts";
 import { DayHourInput, dayHourToMinutes, minutesToDayHour, type DayHourValue } from "./inputs.tsx";
 
@@ -183,6 +183,8 @@ export function GrantFormModal({
     },
   });
 
+  const requestClose = useGuardedClose(form, onClose, save.isPending);
+
   const submit = async () => {
     const missing: FieldErrors = {};
     const missingItems: Record<number, FieldErrors> = {};
@@ -264,10 +266,12 @@ export function GrantFormModal({
     <Modal
       open
       title={grant ? "부여 내역 수정" : "부여 추가"}
-      onClose={onClose}
+      onClose={requestClose}
       footer={
         <>
-          <Button onClick={onClose}>취소</Button>
+          <Button onClick={requestClose} disabled={save.isPending}>
+            닫기
+          </Button>
           <Button variant="primary" type="submit" form={formId} disabled={save.isPending}>
             {save.isPending ? "저장 중…" : "저장"}
           </Button>

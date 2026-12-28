@@ -10,8 +10,8 @@ export function ReprintBadge({ request, detail = false }: { request: LeaveReques
   const prefix = detail ? "출력 후 " : "";
   if (needsReprint(request)) {
     return (
-      <Badge tone="warning" title="출력한 뒤에 이 휴가원을 수정·복구해서 출력한 종이와 내용이 다를 수 있습니다. 다시 출력해 결재를 받으세요.">
-        {prefix}수정됨 · 다시 출력 필요
+      <Badge tone="warning" title="출력한 뒤에 이 휴가원을 수정·복구해서 출력한 종이와 내용이 다를 수 있습니다. 결재받은 종이를 고쳐 주세요.">
+        {prefix}수정됨
       </Badge>
     );
   }
@@ -19,9 +19,9 @@ export function ReprintBadge({ request, detail = false }: { request: LeaveReques
     return (
       <Badge
         tone="warning"
-        title="출력한 뒤에 다른 휴가원·부여·공휴일 등이 바뀌어 양식의 사용 시간이나 휴가현황 숫자가 달라졌습니다. 다시 출력해 결재를 받으세요."
+        title="출력한 뒤에 다른 휴가원·부여·공휴일 등이 바뀌어 양식의 사용 시간이나 휴가현황 숫자가 달라졌습니다. 결재받은 종이를 고쳐 주세요."
       >
-        {prefix}휴가현황 바뀜 · 다시 출력 필요
+        {prefix}휴가현황 바뀜
       </Badge>
     );
   }

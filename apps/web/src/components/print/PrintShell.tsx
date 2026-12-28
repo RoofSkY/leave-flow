@@ -54,6 +54,8 @@ export function PrintShell({
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || (String(e.key).toLowerCase() !== "p" && e.code !== "KeyP")) return;
       e.preventDefault();
+      // 입력칸(제출일)에 쓰던 값을 먼저 반영
+      flushSync(() => (document.activeElement as HTMLElement | null)?.blur());
       void printRef.current();
     };
     window.addEventListener("afterprint", onAfterPrint);
@@ -70,7 +72,7 @@ export function PrintShell({
         <Button onClick={() => (window.history.length > 1 ? window.history.back() : window.close())}>← 돌아가기</Button>
         <strong style={{ marginLeft: 8 }}>{title}</strong>
         <span className="spacer" />
-        {toolbarExtra}
+        {toolbarExtra && <div className="print-toolbar-extra">{toolbarExtra}</div>}
         <Button variant="primary" onClick={print} disabled={busy}>
           {busy ? "준비 중…" : "인쇄"}
         </Button>
