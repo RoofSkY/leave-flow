@@ -58,6 +58,10 @@ const YEAR_VIEW = "year";
 type GridView = typeof MONTH_VIEW | typeof WEEK_VIEW;
 type ViewType = GridView | typeof YEAR_VIEW;
 const MONTH_WEEKS = 6;
+/** 월 보기 치수(px, calendar.css): 요일 머리 / 칸 안의 날짜 줄 / 일정 한 줄 */
+const DOW_HEIGHT = 36;
+const DAY_TOP_HEIGHT = 30;
+const EVENT_HEIGHT = 21;
 /** 휠을 이만큼(px) 굴리면 한 주 (마우스 휠 한 칸이 보통 100) */
 const WHEEL_STEP = 100;
 
@@ -117,6 +121,12 @@ function partOfDayTag(ev: CalendarEvent): string | null {
 /** 축소판에서 고른 칸: 이만큼 강조한 뒤 천천히 사라짐 (사라지는 길이는 calendar.css lf-unpick 과 같게) */
 const PICK_HOLD_MS = 1000;
 const PICK_FADE_MS = 1000;
+
+/** 월 보기 한 칸에 들어가는 일정 줄 수. 한 줄은 항상 보여 휴가가 하나뿐인 날은 "+1 개"로 줄지 않음 */
+function dayRows(bodyHeight: number) {
+  const cell = (bodyHeight - DOW_HEIGHT) / MONTH_WEEKS;
+  return Math.max(1, Math.floor((cell - DAY_TOP_HEIGHT) / EVENT_HEIGHT));
+}
 
 /** 월 보기 범위: 그 달 1일이 든 주부터 6주 */
 function monthRange(month: string): { from: string; to: string } {
@@ -310,6 +320,7 @@ export function LeaveCalendar({
 }) {
   const calRef = useRef<FullCalendar>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const [maxRows, setMaxRows] = useState(4);
   const [saved] = useState(() => lastShown);
   const [view, setView] = useState<ViewType>(saved?.view ?? MONTH_VIEW);
   const [range, setRange] = useState(() =>
@@ -534,11 +545,15 @@ export function LeaveCalendar({
   }, []);
 
   // 옆 패널을 여닫으면 달력 칸만 넓어지거나 좁아지는데, FullCalendar 는 창 크기가 바뀔 때만 표 너비를 다시 잼
-  // → 칸 크기가 바뀌면 다시 재게 함 (안 하면 표가 예전 너비로 남음)
+  // → 칸 크기가 바뀌면 다시 재게 함 (안 하면 표가 예전 너비로 남음).
+  // "+N 개"로 줄일 줄 수도 여기서 정함: dayMaxEvents 에 맡기면 줄마다 잰 높이가 어긋났을 때 빈 칸인데도 모두 숨김
   useEffect(() => {
     const el = bodyRef.current;
     if (!el) return;
-    const observer = new ResizeObserver(() => api()?.updateSize());
+    const observer = new ResizeObserver(() => {
+      setMaxRows(dayRows(el.clientHeight));
+      api()?.updateSize();
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -762,7 +777,7 @@ export function LeaveCalendar({
             headerToolbar={false}
             firstDay={0}
             height="100%"
-            dayMaxEvents
+            dayMaxEventRows={maxRows}
             eventDisplay="block"
             eventOrder="start,title"
             events={events}

@@ -152,6 +152,12 @@
 .lf-cal-body .fc .fc-daygrid-body tbody > tr {
   height: calc(100% / 6);
 }
+/* 칸 높이가 일정 수에 따라 늘지 않게 */
+.lf-cal-body .fc .fc-daygrid-body .fc-daygrid-day-events {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
 .lf-cal-body .fc .lf-weekend {
   background: var(--bg-weekend);
 }
@@ -284,6 +290,7 @@
   margin-right: 4px;
   font-size: 11px;
   font-weight: 600;
+  line-height: 1; /* 시각이 붙은 줄만 1px 높아지지 않게 (EVENT_HEIGHT) */
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
