@@ -110,6 +110,8 @@ const RULES: Record<string, Access> = {
   "PUT /opening-balances": "admin",
   "DELETE /opening-balances/:id": "admin",
   "PUT /settings": "admin",
+  "GET /settings/footer-image": "admin",
+  "PUT /settings/footer-image": "admin",
   "GET /export.xlsx": "admin",
   "GET /backups": "admin",
   "POST /backups": "admin",

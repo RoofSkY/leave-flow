@@ -8,6 +8,7 @@ import {
   leaveAppliedOnInput,
   leavePreviewInput,
   leaveRequestInput,
+  type LeavePrintData,
   type LeaveRequest,
   type LeaveSaveResult,
   type Warning,
@@ -38,6 +39,7 @@ import { byDateJson, itemUsage } from "../services/leaveUsage.ts";
 import { recordPrint } from "../services/print.ts";
 import { deleteLeaveRequest } from "../services/purge.ts";
 import { getEmployee, getLeaveRequest, getLeaveRequests } from "../services/queries.ts";
+import { getFooterImage } from "../services/settings.ts";
 
 export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db } = ctx;
@@ -418,8 +420,13 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
     return r;
   };
 
+  const printData = (r: LeaveRequest): LeavePrintData => ({
+    ...buildPrintData(db, r, ctx.today()),
+    footerImage: getFooterImage(db),
+  });
+
   // 출력 미리보기 (기록 안 함)
-  app.get("/leave-requests/:id/print-data", async (req) => buildPrintData(db, printable(req.params), ctx.today()));
+  app.get("/leave-requests/:id/print-data", async (req) => printData(printable(req.params)));
 
   // 출력: 출력 기록 + 양식의 숫자 저장(출력 뒤 바뀌면 알리려고) + 변경 이력
   app.post("/leave-requests/:id/print", async (req) => {
@@ -440,7 +447,7 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
         },
         now,
       );
-      return buildPrintData(db, getLeaveRequest(db, r.id)!, ctx.today());
+      return printData(getLeaveRequest(db, r.id)!);
     });
   });
 }

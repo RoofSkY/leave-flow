@@ -384,8 +384,11 @@ export function describeRequest(r: Pick<LeaveRequest, "employeeName" | "items">,
   return `${r.employeeName} 휴가원 ${verb} (${periods})`;
 }
 
+/** 푸터 이미지를 뺀 출력 데이터 (이미지는 커서 출력 API에서만 붙임) */
+type LeaveFormData = Omit<LeavePrintData, "footerImage">;
+
 /** 양식에 적히는 숫자: 1일 길이·항목 사용 시간·휴가현황 표 (출력할 때 저장해 두고 지금 계산과 비교) */
-export function printFigures(data: LeavePrintData): string {
+export function printFigures(data: LeaveFormData): string {
   return JSON.stringify({
     dayMinutes: dayMinutesOf(data.request),
     items: data.request.items.map((i) => i.minutes),
@@ -394,7 +397,7 @@ export function printFigures(data: LeavePrintData): string {
 }
 
 /** 출력한 양식의 숫자 저장 (leave_requests.print_snapshot) */
-export function savePrintFigures(db: Db, data: LeavePrintData): void {
+export function savePrintFigures(db: Db, data: LeaveFormData): void {
   execute(db, "UPDATE leave_requests SET print_snapshot = ? WHERE id = ?", [printFigures(data), data.request.id]);
 }
 
@@ -409,7 +412,7 @@ export function printChangedOf(db: Db, request: LeaveRequest, snapshot: string |
 }
 
 /** 출력 데이터 (휴가현황 표·체크박스) */
-export function buildPrintData(db: Db, request: LeaveRequest, today: string): LeavePrintData {
+export function buildPrintData(db: Db, request: LeaveRequest, today: string): LeaveFormData {
   // 잔여 기준일 = 제출일
   const date = request.appliedOn;
   const year = yearOf(date);

@@ -10,6 +10,7 @@ import {
   isTimeString,
   parseTime,
 } from "./time.ts";
+import type { FooterAlign } from "./types.ts";
 
 // 아래 규칙에서 빠진 메시지(형식이 다른 값 등)도 한국어로 나오도록 기본 메시지를 한국어로
 z.config(z.locales.ko());
@@ -297,6 +298,35 @@ export const settingsInput = z
     defaultWorkEnd: timeString,
   })
   .superRefine((v, ctx) => addWorkHourIssues(v.defaultWorkStart, v.defaultWorkEnd, ctx, "defaultWorkStart", "defaultWorkEnd"));
+
+/** 푸터 이미지 파일 최대 크기 (서버 bodyLimit 2MB 안에 base64 로 들어가야 함) */
+export const FOOTER_IMAGE_MAX_BYTES = 1024 * 1024;
+
+/** 푸터 이미지 출력 높이(mm) */
+export const FOOTER_HEIGHT_MIN_MM = 5;
+export const FOOTER_HEIGHT_MAX_MM = 40;
+const FOOTER_HEIGHT_MESSAGE = `높이는 ${FOOTER_HEIGHT_MIN_MM}~${FOOTER_HEIGHT_MAX_MM}mm 정수로 입력하세요.`;
+
+export const FOOTER_ALIGN_LABEL: Record<FooterAlign, string> = { left: "왼쪽", center: "가운데", right: "오른쪽" };
+
+/** 푸터 이미지·크기·위치 저장 */
+export const footerImageInput = z.object({
+  /** PNG·JPG 의 data: URL. null = 기본 이미지로 */
+  image: z
+    .string({ error: "푸터 이미지를 고르세요." })
+    .max(
+      "data:image/jpeg;base64,".length + Math.ceil(FOOTER_IMAGE_MAX_BYTES / 3) * 4,
+      "푸터 이미지는 1MB 이하만 쓸 수 있습니다.",
+    )
+    .regex(/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/, "푸터 이미지는 PNG·JPG 파일만 쓸 수 있습니다.")
+    .nullable(),
+  heightMm: z
+    .number({ error: FOOTER_HEIGHT_MESSAGE })
+    .int(FOOTER_HEIGHT_MESSAGE)
+    .min(FOOTER_HEIGHT_MIN_MM, FOOTER_HEIGHT_MESSAGE)
+    .max(FOOTER_HEIGHT_MAX_MM, FOOTER_HEIGHT_MESSAGE),
+  align: z.enum(["left", "center", "right"], { error: "위치를 고르세요." }),
+});
 
 /** NAS 백업 폴더 저장. 빈 값 = NAS 백업 끔 */
 export const nasBackupDirInput = z.object({

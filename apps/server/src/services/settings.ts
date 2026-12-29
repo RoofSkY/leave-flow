@@ -1,4 +1,4 @@
-import type { Settings } from "@leave-flow/shared";
+import type { FooterImage, Settings } from "@leave-flow/shared";
 import { execute, queryOne, type Db } from "../db/index.ts";
 
 /** settings 테이블 값 읽기 (JSON) */
@@ -37,6 +37,25 @@ export function getSettings(db: Db): Settings {
 export function saveSettings(db: Db, s: Settings): void {
   setValue(db, WORK_START_KEY, s.defaultWorkStart);
   setValue(db, WORK_END_KEY, s.defaultWorkEnd);
+}
+
+const FOOTER_IMAGE_KEY = "print.footerImage";
+const FOOTER_LAYOUT_KEY = "print.footerLayout";
+
+/** 푸터 이미지 크기·위치 기본값 (원본 양식의 로고) */
+const DEFAULT_FOOTER_LAYOUT: Omit<FooterImage, "image"> = { heightMm: 11, align: "right" };
+
+/** 출력 양식의 푸터 이미지·크기·위치 */
+export function getFooterImage(db: Db): FooterImage {
+  return {
+    image: getValue<string | null>(db, FOOTER_IMAGE_KEY, null),
+    ...getValue(db, FOOTER_LAYOUT_KEY, DEFAULT_FOOTER_LAYOUT),
+  };
+}
+
+export function saveFooterImage(db: Db, { image, heightMm, align }: FooterImage): void {
+  setValue(db, FOOTER_IMAGE_KEY, image);
+  setValue(db, FOOTER_LAYOUT_KEY, { heightMm, align });
 }
 
 /** 시스템 상태 값 키 (백업·업데이트 기록) */

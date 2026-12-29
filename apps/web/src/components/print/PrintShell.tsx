@@ -1,7 +1,9 @@
+import type { FooterImage } from "@leave-flow/shared";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Button, useToast } from "../ui/index.tsx";
 import { errorMessage } from "../../lib/api.ts";
+import { DEFAULT_FOOTER_IMAGE } from "../../lib/footerImage.ts";
 import "./print.css";
 
 /**
@@ -112,11 +114,15 @@ export function ApprovalBox({ roles = ["담 당", "팀 장", "센터장"] }: { r
   );
 }
 
-/** 하단 로고 (원본 양식의 이미지) */
-export function DocFooterLogo() {
+/** 푸터 이미지 (설정에서 지정한 이미지·크기·위치, 이미지가 없으면 원본 양식의 로고) */
+export function DocFooterLogo({ footer }: { footer: FooterImage }) {
   return (
-    <div className="doc-footer">
-      <img src="/logo.jpg" alt="(사)난치병아동돕기운동본부 희망세움터" />
+    <div className="doc-footer" style={{ justifyContent: footer.align }}>
+      <img
+        src={footer.image ?? DEFAULT_FOOTER_IMAGE}
+        alt="푸터 이미지"
+        style={{ height: `${footer.heightMm}mm`, objectPosition: footer.align }}
+      />
     </div>
   );
 }

@@ -91,7 +91,8 @@ function DetailBody({
 export function GeneralOvertimeSheet({ data }: { data: OvertimePrintData }) {
   const r = data.request;
   return (
-    <PrintSheet>
+    // 푸터 이미지 높이가 바뀌면 근무내역 칸을 처음부터 다시 맞춤 (WorkDetailsBox)
+    <PrintSheet key={data.footerImage.heightMm}>
       <div className="otp">
         <div className="doc-caption">[{data.year}시간외근무신청서]</div>
         <h1 className="doc-title otp-title">시간외 근무 신청서</h1>
@@ -153,7 +154,7 @@ export function GeneralOvertimeSheet({ data }: { data: OvertimePrintData }) {
           </Cell>
         </div>
       </div>
-      <DocFooterLogo />
+      <DocFooterLogo footer={data.footerImage} />
     </PrintSheet>
   );
 }
@@ -184,7 +185,8 @@ export function SoldierOvertimeSheet({ data }: { data: OvertimePrintData }) {
   const paidOn = r.paidOn ?? data.submitDate;
   const lines = r.targets.map((t) => `${t.employeeName} – ${targetDays(t)}일`);
   return (
-    <PrintSheet>
+    // 푸터 이미지 높이가 바뀌면 근무내역 칸을 처음부터 다시 맞춤 (WorkDetailsBox)
+    <PrintSheet key={data.footerImage.heightMm}>
       <div className="otp">
         <div className="doc-caption">[{data.year} 시간외근무신청서]</div>
         <h1 className="doc-title otp-title otp-title-soldier">{form.title}</h1>
@@ -250,7 +252,7 @@ export function SoldierOvertimeSheet({ data }: { data: OvertimePrintData }) {
           </Cell>
         </div>
       </div>
-      <DocFooterLogo />
+      <DocFooterLogo footer={data.footerImage} />
     </PrintSheet>
   );
 }

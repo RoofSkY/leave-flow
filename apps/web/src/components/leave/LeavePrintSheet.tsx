@@ -213,7 +213,7 @@ export function LeavePrintSheet({
           </tr>
         </tbody>
       </table>
-      <DocFooterLogo />
+      <DocFooterLogo footer={data.footerImage} />
     </PrintSheet>
   );
 }

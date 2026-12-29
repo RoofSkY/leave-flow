@@ -91,6 +91,32 @@
   width: 140px;
 }
 
+/* 푸터 이미지 미리보기: 흰 종이 위. 안쪽 너비 = 양식 너비로 보고 높이를 비례해 그림 (cqw, print.css 의 .doc-footer 와 같은 모양) */
+.footer-image-preview {
+  container-type: inline-size;
+  display: flex;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #fff;
+}
+.footer-image-preview img {
+  max-width: 100%;
+  object-fit: contain;
+}
+.footer-image-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.footer-image-layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 32px;
+  margin-top: 12px;
+}
+
 /* 소속·구분 목록 */
 .dept-list {
   margin: 0;

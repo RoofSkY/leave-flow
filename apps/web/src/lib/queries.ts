@@ -15,6 +15,7 @@ export const qk = {
   employees: (includeInactive = false, includeDeleted = false) => ["employees", { includeInactive, includeDeleted }] as const,
   leaveTypes: (includeInactive = false) => ["leave-types", { includeInactive }] as const,
   settings: () => ["settings"] as const,
+  footerImage: () => ["settings", "footer-image"] as const,
   departments: () => ["departments"] as const,
   categories: () => ["categories"] as const,
   balances: (employeeId: number, year: number) => ["balances", employeeId, year] as const,

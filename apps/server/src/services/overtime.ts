@@ -29,6 +29,7 @@ import { parseInput } from "../lib/http.ts";
 import { writeAudit } from "./audit.ts";
 import { recordPrint } from "./print.ts";
 import { employeeTargetInfo, getEmployee, getLeaveType, getOvertimeRequest, overtimesFromRows } from "./queries.ts";
+import { getFooterImage } from "./settings.ts";
 
 /** 적립 부여 내역의 비고 (일반은 근무시간을 붙임) */
 const GRANT_NOTE: Record<Exclude<OvertimeKind, "general">, string> = {
@@ -101,11 +102,12 @@ export function listOvertime(
 /** 출력 데이터 (기록·적립 없음). 일반: 제출일(미제출이면 오늘), 요원·시상: 오늘 */
 export function overtimePrintData(ctx: AppContext, req: OvertimeRequest): OvertimePrintData {
   if (req.status === "cancelled") throw conflict("취소된 신청서는 출력할 수 없습니다.");
+  const footerImage = getFooterImage(ctx.db);
   if (req.kind === "general") {
     const submitDate = req.submittedOn ?? ctx.today();
-    return { request: req, submitDate, year: yearOf(submitDate) };
+    return { request: req, submitDate, year: yearOf(submitDate), footerImage };
   }
-  return { request: req, submitDate: ctx.today(), year: yearOf(req.paidOn ?? ctx.today()) };
+  return { request: req, submitDate: ctx.today(), year: yearOf(req.paidOn ?? ctx.today()), footerImage };
 }
 
 export function createOvertime(ctx: AppContext, ip: string, body: unknown): OvertimeRequest {

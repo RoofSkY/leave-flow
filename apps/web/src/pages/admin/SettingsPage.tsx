@@ -1,6 +1,7 @@
 import { BackupScheduleCard } from "../../components/masters/BackupScheduleCard.tsx";
 import { CategoriesCard } from "../../components/masters/CategoriesCard.tsx";
 import { DepartmentsCard } from "../../components/masters/DepartmentsCard.tsx";
+import { FooterImageCard } from "../../components/masters/FooterImageCard.tsx";
 import { NasBackupCard } from "../../components/masters/NasBackupCard.tsx";
 import { WorkHoursDefaultsCard } from "../../components/masters/WorkHoursDefaultsCard.tsx";
 import { ErrorText, PageHeader, Spinner } from "../../components/ui/index.tsx";
@@ -12,7 +13,7 @@ export function SettingsPage() {
 
   return (
     <div>
-      <PageHeader title="설정" description="근무시간 기본값, 소속·구분 목록, 자동 백업 방식, NAS 백업 폴더를 정합니다." />
+      <PageHeader title="설정" description="근무시간 기본값, 소속·구분 목록, 푸터 이미지, 자동 백업 방식, NAS 백업 폴더를 정합니다." />
 
       {settings.isPending ? (
         <Spinner />
@@ -23,6 +24,7 @@ export function SettingsPage() {
           <WorkHoursDefaultsCard settings={settings.data} />
           <DepartmentsCard />
           <CategoriesCard />
+          <FooterImageCard />
           <BackupScheduleCard />
           <NasBackupCard />
         </div>

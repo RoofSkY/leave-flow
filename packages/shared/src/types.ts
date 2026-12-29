@@ -118,6 +118,17 @@ export interface Settings {
   defaultWorkEnd: string;
 }
 
+export type FooterAlign = "left" | "center" | "right";
+
+/** 출력 양식 맨 아래 이미지 */
+export interface FooterImage {
+  /** data: URL. null = 기본 이미지 */
+  image: string | null;
+  /** 출력 높이(mm). 가로는 비율대로, 양식 너비까지만 */
+  heightMm: number;
+  align: FooterAlign;
+}
+
 /** 소속 (관리 > 설정에서 추가·수정·삭제) */
 export interface Department {
   id: number;
@@ -391,6 +402,7 @@ export interface LeavePrintData {
   }[];
   /** 상세내용 체크박스: 그 직원에게 적용되거나 기록이 있는 활성 종류(표시 순서) + 이번에 사용한 종류 (비활성·영구 삭제 포함). name 은 휴가현황 표와 같은 규칙 */
   checkboxes: { leaveTypeId: number; name: string; checked: boolean }[];
+  footerImage: FooterImage;
 }
 
 /** 일반 / 사회복무요원 특별휴가 / 사회복무요원 특별휴가(시상) */
@@ -447,6 +459,7 @@ export interface OvertimePrintData {
   submitDate: string;
   /** 머리글·발생현황 연도 */
   year: number;
+  footerImage: FooterImage;
 }
 
 export type HolidayKind = "public" | "center";

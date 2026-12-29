@@ -221,8 +221,9 @@
   margin-top: auto;
   padding-top: 3mm;
   display: flex;
-  justify-content: flex-end;
 }
+/* 높이·위치는 설정값 (PrintShell 의 DocFooterLogo). 가로로 긴 이미지는 양식 너비 안으로 줄임 */
 .doc-footer img {
-  height: 11mm;
+  max-width: 100%;
+  object-fit: contain;
 }
