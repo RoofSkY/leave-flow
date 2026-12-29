@@ -46,7 +46,7 @@ export function targetRuleText(target: LeaveTypeTarget, employeeName: (id: numbe
 type BalanceRule = Pick<LeaveType, "balanceMode" | "expireMonth" | "expireDay" | "validMonths">;
 
 /** 잔여 방식 설명: "해마다 새로 시작", "매년 2월 28일 소멸", "부여 후 12개월 동안 사용" */
-function balanceModeText(t: BalanceRule): string {
+export function balanceModeText(t: BalanceRule): string {
   if (t.balanceMode === "expire_date") return `매년 ${t.expireMonth}월 ${t.expireDay}일 소멸`;
   if (t.balanceMode === "grant_period") return `부여 후 ${t.validMonths}개월 동안 사용`;
   if (t.balanceMode === "used_up") return "해를 넘겨 쌓임";

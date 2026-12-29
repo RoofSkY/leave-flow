@@ -1,6 +1,8 @@
 import {
   computeBalances,
+  expirePeriodYearOf,
   leaveTypeAppliesTo,
+  yearOf,
   type BalanceGrant,
   type BalanceOpening,
   type BalanceRow,
@@ -8,6 +10,7 @@ import {
   type Employee,
   type LeaveDayUsage,
   type LeaveType,
+  type LeaveTypeRuleChange,
 } from "@leave-flow/shared";
 import { parseJson, queryAll, queryOne, toNum, type Db } from "../db/index.ts";
 import { parseByDate } from "./leaveUsage.ts";
@@ -182,6 +185,34 @@ export function balancesFromRecords(rec: BalanceRecords, year: number, opts: Bal
     [...usages, ...(opts.extraUsage ?? [])],
     { date: opts.date, today: opts.today, allYearsUsage: cut !== undefined },
   );
+}
+
+/**
+ * 휴가 종류의 잔여 방식을 rule 로 바꾸면 잔여나 소멸 예정이 달라지는 직원 (비활성 포함, 저장하지 않고 계산만).
+ * 잔여 현황의 올해와 같은 계산. 정한 날짜 소멸은 오늘이 든 기간 (소멸일 전이면 지난해에 시작한 기간)
+ */
+export function previewRuleChange(
+  db: Db,
+  type: LeaveType,
+  rule: Pick<LeaveType, "deducts" | "balanceMode" | "expireMonth" | "expireDay" | "validMonths">,
+  today: string,
+): LeaveTypeRuleChange[] {
+  const { deducts, balanceMode, expireMonth, expireDay, validMonths } = rule;
+  const changed: LeaveType = { ...type, deducts, balanceMode, expireMonth, expireDay, validMonths };
+  const rowOf = (rec: BalanceRecords, t: LeaveType) => {
+    const year =
+      t.balanceMode === "expire_date" && t.expireMonth && t.expireDay
+        ? expirePeriodYearOf(today, t.expireMonth, t.expireDay)
+        : yearOf(today);
+    return balancesFromRecords({ ...rec, types: [t] }, year, { today })[0];
+  };
+  const shown = (r: BalanceRow) => JSON.stringify([r.remainingMinutes, r.nextExpiry]);
+  return listEmployees(db, { includeInactive: true }).flatMap((employee) => {
+    const rec = loadBalanceRecords(db, employee.id);
+    const before = rowOf(rec, type);
+    const after = rowOf(rec, changed);
+    return before && after && shown(before) !== shown(after) ? [{ employee, before, after }] : [];
+  });
 }
 
 /** 그 해 부여·기존 잔여·사용(신청 상태 휴가원) 기록이 있는지 */

@@ -142,6 +142,8 @@ export const leaveTypeInput = z
       .int("표시 순서는 정수로 입력하세요.")
       .min(0, "표시 순서는 0~9999 사이로 입력하세요.")
       .max(9999, "표시 순서는 0~9999 사이로 입력하세요."),
+    /** 수정: 기록이 있는 종류의 잔여 방식(소멸일·기간 포함)을 바꾸는 것을 확인함 (없이 바꾸면 409) */
+    confirmRuleChange: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     if (v.balanceMode === "expire_date") {

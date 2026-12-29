@@ -196,3 +196,12 @@
   flex-wrap: wrap;
   gap: 4px 16px;
 }
+
+/* 잔여 방식 변경 확인: 직원별 지금·바꾼 뒤 잔여 */
+.rule-change-left.is-negative {
+  color: var(--danger);
+}
+.rule-change-expiry {
+  font-size: 12px;
+  color: var(--text-muted);
+}

@@ -72,10 +72,17 @@ export interface LeaveType {
   target: LeaveTypeTarget | null;
   sortOrder: number;
   active: boolean;
-  /** 부여·사용 기록이 있으면 true → 잔여 방식 변경 불가 */
+  /** 부여·사용 기록이 있으면 true → 잔여 방식을 바꿀 때 직원별 잔여 변화 확인 필요 */
   inUse: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+/** 휴가 종류의 잔여 방식을 바꾸면 오늘 잔여나 소멸 예정이 달라지는 직원 */
+export interface LeaveTypeRuleChange {
+  employee: Employee;
+  before: BalanceRow;
+  after: BalanceRow;
 }
 
 type GrantSource = "manual" | "overtime";

@@ -5,6 +5,7 @@ import { execute, fromBool, queryOne, transaction } from "../db/index.ts";
 import { badRequest, conflict, notFound } from "../lib/errors.ts";
 import { clientIp, parseId, parseInput, queryBool } from "../lib/http.ts";
 import { writeAudit } from "../services/audit.ts";
+import { previewRuleChange } from "../services/balances.ts";
 import { assertNoDisplayNameOverlap } from "../services/displayNames.ts";
 import { cleanupDeletedRows, deleteLeaveType, leaveTypeDeleteCheck } from "../services/purge.ts";
 import { getLeaveType, listLeaveTypes } from "../services/queries.ts";
@@ -12,7 +13,8 @@ import { saveSortOrder } from "../services/sortOrder.ts";
 import { categoryExists } from "./categories.ts";
 import { departmentExists } from "./departments.ts";
 
-const IN_USE_LOCK_MESSAGE = "부여·사용 기록이 있는 휴가 종류는 잔여 방식(소멸일·기간 포함)을 바꿀 수 없습니다.";
+const RULE_CONFIRM_MESSAGE =
+  "부여·사용 기록이 있는 휴가 종류입니다. 잔여 방식(소멸일·기간 포함)을 바꾸려면 직원별 잔여 변화를 먼저 확인하세요.";
 
 function mustGet(ctx: AppContext, id: number): LeaveType {
   const t = getLeaveType(ctx.db, id);
@@ -123,8 +125,8 @@ export function registerLeaveTypeRoutes(app: FastifyInstance, ctx: AppContext): 
         input.expireMonth !== before.expireMonth ||
         input.expireDay !== before.expireDay ||
         input.validMonths !== before.validMonths;
-      if (before.inUse && ruleChanged) {
-        throw conflict(IN_USE_LOCK_MESSAGE);
+      if (before.inUse && ruleChanged && !input.confirmRuleChange) {
+        throw conflict(RULE_CONFIRM_MESSAGE);
       }
       if (before.active) assertNameFree(ctx, input.name, id);
       const now = ctx.now();
@@ -168,6 +170,12 @@ export function registerLeaveTypeRoutes(app: FastifyInstance, ctx: AppContext): 
       );
       return after;
     });
+  });
+
+  // 잔여 방식을 바꾸기 전 확인: 수정과 같은 본문 → 잔여나 소멸 예정이 달라지는 직원 (저장하지 않음)
+  app.post("/leave-types/:id/rule-preview", async (req) => {
+    const type = mustGet(ctx, parseId(req.params));
+    return previewRuleChange(db, type, parseInput(leaveTypeInput, req.body), ctx.today());
   });
 
   // 순서 바꾸기: 비활성 포함 전부를 받은 순서대로 1부터 다시 매김 (영구 삭제된 종류는 그대로)

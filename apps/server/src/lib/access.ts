@@ -101,6 +101,7 @@ const RULES: Record<string, Access> = {
   "POST /holidays/:id/restore": "admin",
   "POST /leave-types": "admin",
   "PUT /leave-types/:id": "admin",
+  "POST /leave-types/:id/rule-preview": "admin",
   "POST /leave-types/:id/activate": "admin",
   "POST /leave-types/:id/deactivate": "admin",
   "POST /leave-types/:id/delete": "admin",

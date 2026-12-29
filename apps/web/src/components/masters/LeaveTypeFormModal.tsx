@@ -27,6 +27,7 @@ import {
 } from "../ui/index.tsx";
 import { apiFieldErrors, checkInput, type FieldErrors } from "./formErrors.ts";
 import { BALANCE_MODE_LABELS } from "./labels.ts";
+import { LeaveTypeRuleChangeModal } from "./LeaveTypeRuleChangeModal.tsx";
 import "./masters.css";
 
 const BALANCE_MODES: readonly BalanceMode[] = ["yearly", "cumulative", "expire_date", "grant_period", "used_up"];
@@ -79,7 +80,8 @@ export function LeaveTypeFormModal({
   const [errors, setErrors] = useState<FieldErrors>({});
   const set = <K extends keyof LeaveTypeInput>(key: K, value: LeaveTypeInput[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
-  const locked = !!leaveType?.inUse;
+  /** 기록이 있는 종류의 잔여 방식을 바꿔 저장하기 전, 직원별 잔여 변화를 확인하는 중인 값 */
+  const [ruleChange, setRuleChange] = useState<LeaveTypeInput | null>(null);
 
   /** 잔여 방식을 바꾸면 그 방식에 필요한 값의 기본값을 채움 (소멸일 12월 31일, 기간 12개월, 소진은 남은 양이 없으면 숨김을 켬) */
   const setMode = (mode: BalanceMode) =>
@@ -126,6 +128,7 @@ export function LeaveTypeFormModal({
       await invalidateLeaveData(qc);
     },
     onError: (err) => {
+      setRuleChange(null);
       setErrors(apiFieldErrors(err));
       toast(errorMessage(err), "error");
     },
@@ -140,7 +143,14 @@ export function LeaveTypeFormModal({
       return;
     }
     setErrors({});
-    save.mutate(r.data);
+    const ruleChanged =
+      !!leaveType &&
+      (r.data.balanceMode !== leaveType.balanceMode ||
+        r.data.expireMonth !== leaveType.expireMonth ||
+        r.data.expireDay !== leaveType.expireDay ||
+        r.data.validMonths !== leaveType.validMonths);
+    if (leaveType?.inUse && ruleChanged) setRuleChange(r.data);
+    else save.mutate(r.data);
   };
 
   return (
@@ -199,7 +209,7 @@ export function LeaveTypeFormModal({
         </span>
 
         <Field label="잔여 방식" required error={errors.balanceMode}>
-          <Select value={form.balanceMode} disabled={locked} onChange={(e) => setMode(e.target.value as BalanceMode)}>
+          <Select value={form.balanceMode} onChange={(e) => setMode(e.target.value as BalanceMode)}>
             {BALANCE_MODES.map((m) => (
               <option key={m} value={m}>
                 {BALANCE_MODE_LABELS[m].name}: {BALANCE_MODE_LABELS[m].desc}
@@ -218,7 +228,6 @@ export function LeaveTypeFormModal({
             <div className="amount-input">
               <Select
                 value={form.expireMonth ?? 12}
-                disabled={locked}
                 aria-label="소멸일 (월)"
                 onChange={(e) => set("expireMonth", Number(e.target.value))}
               >
@@ -236,7 +245,6 @@ export function LeaveTypeFormModal({
                 inputMode="numeric"
                 className="amount-box"
                 value={form.expireDay ?? ""}
-                disabled={locked}
                 aria-label="소멸일 (일)"
                 aria-invalid={!!errors.expireDay || undefined}
                 onChange={(e) => set("expireDay", intOrNull(e.target.value))}
@@ -262,7 +270,6 @@ export function LeaveTypeFormModal({
                 inputMode="numeric"
                 className="amount-box"
                 value={form.validMonths ?? ""}
-                disabled={locked}
                 aria-label="쓸 수 있는 기간 (개월)"
                 aria-invalid={!!errors.validMonths || undefined}
                 onChange={(e) => set("validMonths", intOrNull(e.target.value))}
@@ -272,14 +279,10 @@ export function LeaveTypeFormModal({
           </Field>
         )}
 
-        {locked ? (
-          <Callout>부여·사용 기록이 있어 잔여 방식(소멸일·기간 포함)은 바꿀 수 없습니다.</Callout>
-        ) : (
-          <Callout tone="info">
-            1일은 직원마다 그 사람의 하루 근무시간입니다. 잔여 방식(소멸일·기간 포함)은 부여·사용 기록이 생기면 바꿀 수
-            없습니다.
-          </Callout>
-        )}
+        <Callout tone="info">
+          1일은 직원마다 그 사람의 하루 근무시간입니다. 부여·사용 기록이 있는 종류의 잔여 방식(소멸일·기간 포함)을 바꾸면
+          지난 기록까지 다시 계산하므로, 저장하기 전에 직원별 잔여 변화를 보여 줍니다.
+        </Callout>
 
         <div className="stack" style={{ gap: 4 }}>
           <Checkbox label="잔여에서 차감" checked={form.deducts} onChange={(v) => set("deducts", v)} />
@@ -423,6 +426,15 @@ export function LeaveTypeFormModal({
             </div>
           ))}
       </form>
+      {leaveType && ruleChange && (
+        <LeaveTypeRuleChangeModal
+          leaveType={leaveType}
+          input={ruleChange}
+          saving={save.isPending}
+          onConfirm={() => save.mutate({ ...ruleChange, confirmRuleChange: true })}
+          onClose={() => setRuleChange(null)}
+        />
+      )}
     </Modal>
   );
 }
