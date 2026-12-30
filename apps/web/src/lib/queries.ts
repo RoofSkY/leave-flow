@@ -1,6 +1,7 @@
 // 여러 화면이 함께 쓰는 서버 데이터 조회 (TanStack Query). 키는 qk 로만 만들 것.
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import type {
+  ApprovalRole,
   BalanceRow,
   Category,
   Department,
@@ -18,6 +19,7 @@ export const qk = {
   footerImage: () => ["settings", "footer-image"] as const,
   departments: () => ["departments"] as const,
   categories: () => ["categories"] as const,
+  approvalRoles: () => ["approval-roles"] as const,
   balances: (employeeId: number, year: number) => ["balances", employeeId, year] as const,
   balancesAt: (employeeId: number, date: string, requestId: number | null) =>
     ["balances", employeeId, "at", date, requestId] as const,
@@ -68,6 +70,11 @@ export function useDepartments() {
 
 export function useCategories() {
   return useQuery({ queryKey: qk.categories(), queryFn: () => api.get<Category[]>("/api/categories") });
+}
+
+/** 결재칸 목록 (표시 순서, 관리자만) */
+export function useApprovalRoles() {
+  return useQuery({ queryKey: qk.approvalRoles(), queryFn: () => api.get<ApprovalRole[]>("/api/approval-roles") });
 }
 
 export function useBalances(employeeId: number | null | undefined, year: number) {

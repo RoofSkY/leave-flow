@@ -187,7 +187,7 @@ describe("schemas", () => {
       ["근무 요일 1.5", employeeInput, { ...employee, workDays: [1.5] }],
       ["구분 31자", employeeInput, { ...employee, category: "가".repeat(31) }],
       ["결재칸 없음", employeeInput, { ...employee, approvalRoles: [] }],
-      ["결재칸 부장", employeeInput, { ...employee, approvalRoles: ["부장"] }],
+      ["결재칸 숫자", employeeInput, { ...employee, approvalRoles: [1] }],
       ["휴가 항목 21개", leaveRequestInput, { employeeId: 1, items: Array(21).fill(item), reason: "개인 사유", emergencyContact: "010-1234-5678", handoverNote: "" }],
       ["미리보기 항목 21개", leavePreviewInput, { employeeId: 1, items: Array(21).fill(item) }],
       ["금일발생 1.5", overtimeGeneralInput, { ...general, targets: [{ employeeId: 1, leaveTypeId: 1, minutes: 1.5 }] }],

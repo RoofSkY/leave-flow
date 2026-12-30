@@ -1,6 +1,5 @@
 // DB 행 → API 타입 변환과 자주 쓰는 조회. 모든 기능에서 공통으로 사용.
 import type {
-  ApprovalRole,
   AuditLog,
   BalanceMode,
   Employee,
@@ -15,7 +14,6 @@ import type {
   OvertimeRequest,
   OvertimeTarget,
 } from "@leave-flow/shared";
-import { DEFAULT_APPROVAL_ROLES } from "@leave-flow/shared";
 import {
   parseJson,
   queryAll,
@@ -39,7 +37,7 @@ function employeeFromRow(r: Row): Employee {
     workStart: String(r.work_start),
     workEnd: String(r.work_end),
     emergencyContact: String(r.emergency_contact),
-    approvalRoles: parseJson<ApprovalRole[]>(r.approval_roles, DEFAULT_APPROVAL_ROLES),
+    approvalRoles: parseJson<string[]>(r.approval_roles, []),
     category: String(r.category),
     isSocialServiceAgent: toBool(r.social_service_agent),
     active: toBool(r.active),

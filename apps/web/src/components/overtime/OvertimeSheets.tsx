@@ -61,6 +61,9 @@ function WorkDetailsBox({ text }: { text: string }) {
   );
 }
 
+/** 푸터 이미지 높이나 결재칸(긴 이름은 두 줄)이 바뀌면 근무내역 칸을 처음부터 다시 맞추도록 하는 PrintSheet 의 key (WorkDetailsBox) */
+const fitKey = (data: OvertimePrintData) => [data.footerImage.heightMm, ...data.approvalRoles].join("/");
+
 function DetailBody({
   category,
   options,
@@ -91,12 +94,11 @@ function DetailBody({
 export function GeneralOvertimeSheet({ data }: { data: OvertimePrintData }) {
   const r = data.request;
   return (
-    // 푸터 이미지 높이가 바뀌면 근무내역 칸을 처음부터 다시 맞춤 (WorkDetailsBox)
-    <PrintSheet key={data.footerImage.heightMm}>
+    <PrintSheet key={fitKey(data)}>
       <div className="otp">
         <div className="doc-caption">[{data.year}시간외근무신청서]</div>
         <h1 className="doc-title otp-title">시간외 근무 신청서</h1>
-        <ApprovalBox />
+        <ApprovalBox roles={data.approvalRoles} />
         <div className="otp-grid otp-general">
           <Cell col="1" row="1" head>
             성&emsp;&emsp;명
@@ -185,12 +187,11 @@ export function SoldierOvertimeSheet({ data }: { data: OvertimePrintData }) {
   const paidOn = r.paidOn ?? data.submitDate;
   const lines = r.targets.map((t) => `${t.employeeName} – ${targetDays(t)}일`);
   return (
-    // 푸터 이미지 높이가 바뀌면 근무내역 칸을 처음부터 다시 맞춤 (WorkDetailsBox)
-    <PrintSheet key={data.footerImage.heightMm}>
+    <PrintSheet key={fitKey(data)}>
       <div className="otp">
         <div className="doc-caption">[{data.year} 시간외근무신청서]</div>
         <h1 className="doc-title otp-title otp-title-soldier">{form.title}</h1>
-        <ApprovalBox />
+        <ApprovalBox roles={data.approvalRoles} />
         <div className="otp-grid otp-soldier">
           <Cell col="1" row="1" head className="otp-spaced">
             휴 가 명

@@ -78,6 +78,11 @@ const RULES: Record<string, Access> = {
   "POST /overtime/:id/print": "member",
 
   // 관리 화면: 관리자
+  "GET /approval-roles": "admin",
+  "POST /approval-roles": "admin",
+  "PUT /approval-roles/:id": "admin",
+  "DELETE /approval-roles/:id": "admin",
+  "PUT /approval-roles/order": "admin",
   "POST /categories": "admin",
   "PUT /categories/:id": "admin",
   "DELETE /categories/:id": "admin",

@@ -90,8 +90,11 @@ export function PrintSheet({ children }: { children: ReactNode }) {
   return <div className="print-sheet">{children}</div>;
 }
 
-/** 결재란 — 항상 빈 칸. roles 기본값은 시간외근무 양식의 담당 / 팀장 / 센터장 (휴가원은 직원마다 고른 칸) */
-export function ApprovalBox({ roles = ["담 당", "팀 장", "센터장"] }: { roles?: string[] }) {
+/** 결재칸 이름: 두 글자는 원본처럼 띄어 씀 (담당 → 담 당) */
+const roleLabel = (role: string) => (role.length === 2 ? `${role[0]} ${role[1]}` : role);
+
+/** 결재란 — 항상 빈 칸. roles = 결재칸 이름 (휴가원은 직원마다 고른 칸, 시간외근무는 설정에서 켠 칸) */
+export function ApprovalBox({ roles }: { roles: string[] }) {
   return (
     <table className="approval">
       <tbody>
@@ -101,7 +104,7 @@ export function ApprovalBox({ roles = ["담 당", "팀 장", "센터장"] }: { r
             <br />재
           </td>
           {roles.map((role) => (
-            <th key={role}>{role}</th>
+            <th key={role}>{roleLabel(role)}</th>
           ))}
         </tr>
         <tr>

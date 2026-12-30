@@ -4,6 +4,7 @@ import type { AppContext } from "../context.ts";
 import { execute, fromBool, transaction } from "../db/index.ts";
 import { badRequest, conflict, notFound } from "../lib/errors.ts";
 import { clientIp, parseId, parseInput, queryBool } from "../lib/http.ts";
+import { resolveApprovalRoles } from "../services/approvalRoles.ts";
 import { writeAudit } from "../services/audit.ts";
 import { adminAccountBlock } from "../services/auth.ts";
 import { assertNoDisplayNameOverlap } from "../services/displayNames.ts";
@@ -66,6 +67,7 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
     const created = transaction(db, () => {
       assertDepartment(ctx, input.department, null);
       assertCategory(ctx, input.category, null);
+      const approvalRoles = resolveApprovalRoles(db, input.approvalRoles);
       const now = ctx.now();
       const id = execute(
         db,
@@ -80,7 +82,7 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
           input.workStart,
           input.workEnd,
           input.emergencyContact,
-          JSON.stringify(input.approvalRoles),
+          JSON.stringify(approvalRoles),
           input.category,
           now,
           now,
@@ -106,6 +108,7 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
       const before = mustGet(ctx, id);
       assertDepartment(ctx, input.department, before.department);
       assertCategory(ctx, input.category, before.category);
+      const approvalRoles = resolveApprovalRoles(db, input.approvalRoles);
       const now = ctx.now();
       execute(
         db,
@@ -120,7 +123,7 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
           input.workStart,
           input.workEnd,
           input.emergencyContact,
-          JSON.stringify(input.approvalRoles),
+          JSON.stringify(approvalRoles),
           input.category,
           now,
           id,

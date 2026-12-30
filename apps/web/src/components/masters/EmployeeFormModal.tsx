@@ -2,7 +2,6 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  DEFAULT_APPROVAL_ROLES,
   dailyWorkMinutes,
   employeeInput,
   isTimeString,
@@ -13,7 +12,7 @@ import {
 } from "@leave-flow/shared";
 import { api, errorMessage } from "../../lib/api.ts";
 import { formatHoursKo } from "../../lib/format.ts";
-import { invalidateLeaveData, useCategories, useDepartments, useSettings } from "../../lib/queries.ts";
+import { invalidateLeaveData, useApprovalRoles, useCategories, useDepartments, useSettings } from "../../lib/queries.ts";
 import { PhoneInput, TimeSelect, allDayTimes } from "../form/index.tsx";
 import { Button, Callout, Field, Modal, Select, TextInput, useGuardedClose, useToast } from "../ui/index.tsx";
 import { apiFieldErrors, checkInput, type FieldErrors } from "./formErrors.ts";
@@ -41,7 +40,7 @@ function initialForm(
     workStart: work.start,
     workEnd: work.end,
     emergencyContact: "",
-    approvalRoles: DEFAULT_APPROVAL_ROLES,
+    approvalRoles: [], // 결재칸 목록을 불러오면 '새 직원 기본'인 칸으로 채움
     category: "",
   };
 }
@@ -73,6 +72,7 @@ export function EmployeeFormModal({
   const settings = useSettings();
   const departments = useDepartments();
   const categories = useCategories();
+  const approvalRoles = useApprovalRoles();
   const defaults = settings.data
     ? { start: settings.data.defaultWorkStart, end: settings.data.defaultWorkEnd }
     : FALLBACK_WORK;
@@ -80,8 +80,11 @@ export function EmployeeFormModal({
   const [errors, setErrors] = useState<FieldErrors>({});
   /** 근무시간을 직접 고쳤는지 (안 고쳤으면 설정의 기본값이 늦게 불러와져도 반영) */
   const workTouched = useRef(false);
+  /** 결재칸을 직접 고쳤는지 (안 고쳤으면 '새 직원 기본'인 칸) */
+  const rolesTouched = useRef(false);
   const set = <K extends keyof EmployeeInput>(key: K, value: EmployeeInput[K]) => {
     if (key === "workStart" || key === "workEnd") workTouched.current = true;
+    if (key === "approvalRoles") rolesTouched.current = true;
     setForm((f) => ({ ...f, [key]: value }));
   };
 
@@ -90,6 +93,12 @@ export function EmployeeFormModal({
     const { defaultWorkStart, defaultWorkEnd } = settings.data;
     setForm((f) => ({ ...f, workStart: defaultWorkStart, workEnd: defaultWorkEnd }));
   }, [employee, settings.data]);
+
+  useEffect(() => {
+    if (employee || rolesTouched.current || !approvalRoles.data) return;
+    const defaults = approvalRoles.data.filter((r) => r.employeeDefault).map((r) => r.name);
+    setForm((f) => ({ ...f, approvalRoles: defaults }));
+  }, [employee, approvalRoles.data]);
 
   // 소속 선택지: 소속 목록 + (목록에 없는 기존 소속이면 그것도)
   const deptNames = (departments.data ?? []).map((d) => d.name);
@@ -115,9 +124,13 @@ export function EmployeeFormModal({
     },
   });
 
-  // 새 직원의 근무시간은 고치기 전까지 설정의 기본값이라 (늦게 불러와 바뀔 수 있음) 비교에서 뺌
+  // 새 직원의 근무시간·결재칸은 고치기 전까지 설정의 기본값이라 (늦게 불러와 바뀔 수 있음) 비교에서 뺌
   const requestClose = useGuardedClose(
-    employee || workTouched.current ? form : { ...form, workStart: "", workEnd: "" },
+    {
+      ...form,
+      ...(employee || workTouched.current ? {} : { workStart: "", workEnd: "" }),
+      ...(employee || rolesTouched.current ? {} : { approvalRoles: [] }),
+    },
     onClose,
     save.isPending,
   );
@@ -232,8 +245,17 @@ export function EmployeeFormModal({
           />
         </Field>
 
-        <FieldGroup label="결재칸" required hint="휴가원 결재란에 고른 칸이 나옵니다." error={errors.approvalRoles}>
-          <ApprovalRoleChips value={form.approvalRoles} onChange={(r) => set("approvalRoles", r)} />
+        <FieldGroup
+          label="결재칸"
+          required
+          hint="휴가원 결재란에 고른 칸이 나옵니다. 칸은 관리 > 설정에서 바꿉니다."
+          error={errors.approvalRoles}
+        >
+          <ApprovalRoleChips
+            roles={(approvalRoles.data ?? []).map((r) => r.name)}
+            value={form.approvalRoles}
+            onChange={(r) => set("approvalRoles", r)}
+          />
         </FieldGroup>
 
         <Field

@@ -39,9 +39,6 @@ function roomBelow(table: HTMLElement): number {
   return limit - table.getBoundingClientRect().bottom;
 }
 
-/** 결재칸 이름: 두 글자는 원본처럼 띄어 씀 (담당 → 담 당) */
-const roleLabel = (role: string) => (role.length === 2 ? `${role[0]} ${role[1]}` : role);
-
 /** "13일 5시간 30분": 칸이 좁으면 "13일" / "5시간 30분" 사이에서만 줄바꿈 */
 function DocAmount({ minutes, dayMinutes }: { minutes: number; dayMinutes: number }) {
   const text = formatLeaveMinutes(minutes, dayMinutes);
@@ -122,7 +119,7 @@ export function LeavePrintSheet({
         [{year}휴가원 – 희망세움터 / {r.department}]
       </div>
       <h1 className={["doc-title lf-doc-title", level >= 2 && "is-compact"].filter(Boolean).join(" ")}>휴가원</h1>
-      <ApprovalBox roles={data.approvalRoles.map(roleLabel)} />
+      <ApprovalBox roles={data.approvalRoles} />
 
       <table
         ref={tableRef}

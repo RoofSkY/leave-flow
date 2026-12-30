@@ -1,6 +1,6 @@
 // API 입력 검사 (화면과 서버가 같은 규칙을 씀). 오류 메시지는 화면에 그대로 보여주므로 한국어로 작성.
 import { z } from "zod";
-import { APPROVAL_ROLES, dailyWorkMinutes } from "./leave.ts";
+import { dailyWorkMinutes } from "./leave.ts";
 import {
   LEAVE_STEP_MINUTES,
   YEAR_RANGE_MESSAGE,
@@ -83,10 +83,10 @@ export const employeeInput = z
     workStart: timeString,
     workEnd: timeString,
     emergencyContact: trimmed(50, "비상연락처"),
+    /** 결재칸 이름. 결재칸 목록에 있는지와 순서는 서버가 맞춤 */
     approvalRoles: z
-      .array(z.enum(APPROVAL_ROLES, { error: "결재칸이 올바르지 않습니다." }))
-      .min(1, "결재칸을 하나 이상 선택하세요.")
-      .transform((roles) => APPROVAL_ROLES.filter((r) => roles.includes(r))),
+      .array(z.string({ error: "결재칸이 올바르지 않습니다." }))
+      .min(1, "결재칸을 하나 이상 선택하세요."),
     category: trimmed(30, "구분"),
   })
   .superRefine((v, ctx) => addWorkHourIssues(v.workStart, v.workEnd, ctx, "workStart", "workEnd"));
@@ -378,7 +378,23 @@ export const categoryInput = z.object({
     .max(9999, "표시 순서는 0~9999 사이로 입력하세요."),
 });
 
-/** 순서 바꾸기 (휴가 종류·소속·구분): 목록 전부의 id를 새 순서대로 */
+/** 결재칸 최대 개수 (양식 너비에 들어가는 만큼) */
+export const APPROVAL_ROLE_MAX = 8;
+
+export const approvalRoleInput = z.object({
+  name: trimmed(10, "결재칸 이름").min(1, "결재칸 이름을 입력하세요."),
+  /** 새 직원에게 처음부터 골라 둠 */
+  employeeDefault: z.boolean(),
+  /** 시간외근무 신청서 결재란에 나옴 */
+  overtime: z.boolean(),
+  sortOrder: z
+    .number({ error: "표시 순서를 숫자로 입력하세요." })
+    .int("표시 순서는 정수로 입력하세요.")
+    .min(0, "표시 순서는 0~9999 사이로 입력하세요.")
+    .max(9999, "표시 순서는 0~9999 사이로 입력하세요."),
+});
+
+/** 순서 바꾸기 (휴가 종류·소속·구분·결재칸): 목록 전부의 id를 새 순서대로 */
 export const orderInput = z.object({
   ids: z.array(idSchema).min(1, "순서를 바꿀 항목이 없습니다."),
 });

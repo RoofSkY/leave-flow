@@ -21,6 +21,7 @@ import { registerOpeningBalanceRoutes } from "./routes/openingBalances.ts";
 import { registerOvertimeRoutes } from "./routes/overtime.ts";
 import { registerSettingsRoutes } from "./routes/settings.ts";
 import { registerCategoryRoutes } from "./routes/categories.ts";
+import { registerApprovalRoleRoutes } from "./routes/approvalRoles.ts";
 import { registerDepartmentRoutes } from "./routes/departments.ts";
 import { UPLOAD_RESTORE_PATH, registerSystemRoutes } from "./routes/system.ts";
 import { registerUsageRoutes } from "./routes/usage.ts";
@@ -168,6 +169,7 @@ export async function buildApp(ctx: AppContext, opts: BuildAppOptions): Promise<
       registerSettingsRoutes(api, ctx);
       registerDepartmentRoutes(api, ctx);
       registerCategoryRoutes(api, ctx);
+      registerApprovalRoleRoutes(api, ctx);
       registerBalanceRoutes(api, ctx);
       registerLeaveRequestRoutes(api, ctx);
       registerCalendarRoutes(api, ctx);

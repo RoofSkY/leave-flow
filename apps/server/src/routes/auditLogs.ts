@@ -21,6 +21,7 @@ const ENTITIES: Record<AuditEntity, true> = {
   holiday: true,
   department: true,
   category: true,
+  approval_role: true,
   settings: true,
   system: true,
   member: true,

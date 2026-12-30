@@ -14,12 +14,6 @@ import {
 } from "./time.ts";
 import type { Employee, LeaveRequest, LeaveTypeTarget } from "./types.ts";
 
-/** 휴가원 결재칸 (직원마다 골라 씀, 양식에는 이 순서로 나옴) */
-export const APPROVAL_ROLES = ["담당", "팀장", "센터장", "대표"] as const;
-export type ApprovalRole = (typeof APPROVAL_ROLES)[number];
-/** 결재칸 기본값 (새 직원, 2026 휴가원 양식) */
-export const DEFAULT_APPROVAL_ROLES: ApprovalRole[] = ["담당", "센터장"];
-
 /** 휴가 항목 하나의 최대 기간(일). 더 긴 휴가는 항목을 나눠 입력 */
 const MAX_LEAVE_SPAN_DAYS = 366;
 

@@ -10,6 +10,7 @@ export const ENTITY_LABELS: Record<AuditEntity, string> = {
   holiday: "공휴일·휴무일",
   department: "소속",
   category: "구분",
+  approval_role: "결재칸",
   settings: "설정",
   system: "시스템",
   member: "회원",

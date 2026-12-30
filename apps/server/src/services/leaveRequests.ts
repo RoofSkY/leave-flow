@@ -1,6 +1,5 @@
 // 휴가원 저장·미리보기·출력에 쓰는 공통 로직 (routes/leaveRequests.ts, routes/calendar.ts)
 import {
-  DEFAULT_APPROVAL_ROLES,
   dayMinutesOf,
   distinctLeaveTypeLabels,
   formatDotDate,
@@ -13,7 +12,6 @@ import {
   needsReprint,
   validateLeaveRange,
   yearOf,
-  type ApprovalRole,
   type BalanceRow,
   type BalanceUsage,
   type LeavePreview,
@@ -478,7 +476,7 @@ export function buildPrintData(db: Db, request: LeaveRequest, today: string): Le
     request,
     submitDate: date,
     year,
-    approvalRoles: parseJson<ApprovalRole[]>(employee?.approval_roles, DEFAULT_APPROVAL_ROLES),
+    approvalRoles: parseJson<string[]>(employee?.approval_roles, []),
     balanceTable: shown.map((t) => {
       const b = balances.get(t.id);
       const deleted = deletedTypes.has(t.id);

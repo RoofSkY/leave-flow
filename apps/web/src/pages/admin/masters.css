@@ -147,6 +147,10 @@
 .dept-edit {
   flex: 1;
 }
+/* 결재칸: 체크박스 두 개가 이어 붙어 보이지 않게 */
+.dept-row .checkbox + .checkbox {
+  margin-inline: 6px;
+}
 
 /* 끌어서 순서 바꾸기 (휴가 종류 표·소속·구분 목록) */
 .table .drag-cell {

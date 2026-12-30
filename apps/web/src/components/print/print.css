@@ -140,9 +140,15 @@
   text-align: center;
   padding: 0;
 }
-.approval th + th,
-.approval td.sign + td.sign {
+.approval td.sign + td.sign,
+.approval th + th::before {
   border-left: 1px solid #000;
+}
+/* 직위 사이 선은 따로 그림: 칸의 테두리로 하면 아래 이중선과 만나는 위치에 따라 Chrome 인쇄에서 선이 빠짐 */
+.approval th + th::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
 }
 .approval .approval-head {
   width: 7mm;
@@ -151,10 +157,14 @@
   font-weight: 600;
 }
 .approval th {
+  position: relative;
   width: 19mm;
   height: 6mm;
   border-bottom: 3px double #000;
   font-weight: 600;
+  /* 긴 이름은 칸을 넓히지 않고 다음 줄로 */
+  word-break: normal;
+  overflow-wrap: anywhere;
 }
 .approval td.sign {
   height: 18mm;

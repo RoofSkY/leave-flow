@@ -1,6 +1,6 @@
 // 기준정보 입력 요소: 묶음 필드, 요일 칩, 결재칸 칩, 색상 고르기, 정수 양 입력
 import { useId, type ReactNode } from "react";
-import { APPROVAL_ROLES, WEEKDAY_LABELS, daysHoursToMinutes, splitLeaveMinutes, type ApprovalRole } from "@leave-flow/shared";
+import { WEEKDAY_LABELS, daysHoursToMinutes, splitLeaveMinutes } from "@leave-flow/shared";
 import { TextInput } from "../ui/index.tsx";
 import { WEEKDAY_ORDER } from "./labels.ts";
 import "./masters.css";
@@ -55,19 +55,21 @@ export function WeekdayChips({ value, onChange }: { value: readonly number[]; on
   );
 }
 
-/** 휴가원 결재칸 고르기 (담당·팀장·센터장·대표 칩, 양식에는 이 순서로 나옴) */
+/** 휴가원 결재칸 고르기 (roles = 결재칸 목록의 이름, 양식에는 이 순서로 나옴) */
 export function ApprovalRoleChips({
+  roles,
   value,
   onChange,
 }: {
-  value: readonly ApprovalRole[];
-  onChange: (roles: ApprovalRole[]) => void;
+  roles: readonly string[];
+  value: readonly string[];
+  onChange: (roles: string[]) => void;
 }) {
-  const toggle = (role: ApprovalRole) =>
-    onChange(APPROVAL_ROLES.filter((r) => (r === role ? !value.includes(r) : value.includes(r))));
+  const toggle = (role: string) =>
+    onChange(roles.filter((r) => (r === role ? !value.includes(r) : value.includes(r))));
   return (
     <div className="chip-group">
-      {APPROVAL_ROLES.map((role) => (
+      {roles.map((role) => (
         <button key={role} type="button" className="chip" aria-pressed={value.includes(role)} onClick={() => toggle(role)}>
           {role}
         </button>

@@ -1,5 +1,4 @@
 // 화면과 서버가 주고받는 데이터 형태 (API 응답). 입력 형태는 schemas.ts 참고.
-import type { ApprovalRole } from "./leave.ts";
 import type { FilterScreen } from "./schemas.ts";
 
 /** 연도별 / 누적 / 정한 날짜에 소멸 / 부여 후 기간이 지나면 소멸 / 소진 (누적처럼 쌓이고, 남은 양이 없으면 휴가원에서 숨길 수 있음) */
@@ -18,8 +17,8 @@ export interface Employee {
   workStart: string;
   workEnd: string;
   emergencyContact: string;
-  /** 휴가원 결재칸 (APPROVAL_ROLES 순서) */
-  approvalRoles: ApprovalRole[];
+  /** 휴가원 결재칸 이름 (관리 > 설정의 결재칸 목록 순서) */
+  approvalRoles: string[];
   /** 구분 이름 (관리 > 설정의 구분 목록, 빈 값 = 구분 없음) */
   category: string;
   /** 구분이 "사회복무요원 특별휴가 대상"인지 (구분 설정에서 계산, 저장하지 않음) */
@@ -155,6 +154,21 @@ export interface Category {
   socialServiceAgent: boolean;
   sortOrder: number;
   /** 이 구분인 직원 수 (비활성 포함) */
+  employeeCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** 출력 양식의 결재칸 (관리 > 설정에서 추가·수정·삭제, 양식에는 표시 순서대로 나옴) */
+export interface ApprovalRole {
+  id: number;
+  name: string;
+  /** 새 직원에게 처음부터 골라 둠 (휴가원 결재칸은 직원마다 고름) */
+  employeeDefault: boolean;
+  /** 시간외근무 신청서 결재란에 나옴 */
+  overtime: boolean;
+  sortOrder: number;
+  /** 휴가원 결재칸으로 고른 직원 수 (비활성 포함) */
   employeeCount: number;
   createdAt: string;
   updatedAt: string;
@@ -390,7 +404,7 @@ export interface LeavePrintData {
   /** 휴가현황 기준 연도 (제출일의 연도) */
   year: number;
   /** 결재칸 (출력할 때의 직원 설정) */
-  approvalRoles: ApprovalRole[];
+  approvalRoles: string[];
   /** 휴가현황 표: 체크박스와 같은 종류(차감 여부 무관), 표시 순서대로. name = 보이는 이름 (양식 안에서 겹치면 관리 이름) */
   balanceTable: {
     leaveTypeId: number;
@@ -466,6 +480,8 @@ export interface OvertimePrintData {
   submitDate: string;
   /** 머리글·발생현황 연도 */
   year: number;
+  /** 결재칸 (출력할 때의 설정) */
+  approvalRoles: string[];
   footerImage: FooterImage;
 }
 
@@ -509,6 +525,7 @@ export type AuditEntity =
   | "holiday"
   | "department"
   | "category"
+  | "approval_role"
   | "settings"
   | "system"
   | "member";

@@ -1,7 +1,7 @@
 // DB 구조 변경은 여기에 버전을 하나씩 추가한다. 이미 배포된 버전의 SQL은 절대 수정하지 않는다.
 // 시각은 시간대 없는 로컬 문자열("YYYY-MM-DD", "HH:MM", "YYYY-MM-DDTHH:MM"),
 // 기록용 일시(created_at 등)는 로컬 "YYYY-MM-DD HH:MM:SS".
-// 처음 설치 시 모든 테이블은 비어 있다 (휴가 종류·공휴일도 미리 넣지 않음).
+// 처음 설치 시 결재칸(v16)을 뺀 모든 테이블은 비어 있다 (휴가 종류·공휴일도 미리 넣지 않음).
 
 import { dayMinutesOf, localTimestamp, localToday } from "@leave-flow/shared";
 import { SUPER_LOGIN_ID, initialAdminHash } from "../services/auth.ts";
@@ -493,6 +493,27 @@ UPDATE overtime_targets SET day_minutes = minutes / days WHERE days > 0;
     sql: `
 -- 계정마다 기억하는 화면별 필터 (JSON 객체: 화면 이름 → 그 화면의 필터)
 ALTER TABLE members ADD COLUMN filters TEXT NOT NULL DEFAULT '{}';
+`,
+  },
+  {
+    version: 16,
+    name: "approval_roles",
+    sql: `
+-- 결재칸 목록 (관리 > 설정에서 추가·수정). 직원(employees.approval_roles)에는 고른 칸의 이름을 목록 순서대로 저장.
+-- 지금까지 고정되어 있던 네 칸으로 시작 (처음 설치도 같음)
+CREATE TABLE approval_roles (
+  id               INTEGER PRIMARY KEY,
+  name             TEXT    NOT NULL UNIQUE,
+  employee_default INTEGER NOT NULL DEFAULT 0 CHECK (employee_default IN (0, 1)), -- 새 직원에게 처음부터 골라 둠 (휴가원)
+  overtime         INTEGER NOT NULL DEFAULT 0 CHECK (overtime IN (0, 1)),         -- 시간외근무 신청서 결재란에 나옴
+  sort_order       INTEGER NOT NULL DEFAULT 0,
+  created_at       TEXT    NOT NULL,
+  updated_at       TEXT    NOT NULL
+);
+INSERT INTO approval_roles (name, employee_default, overtime, sort_order, created_at, updated_at)
+SELECT column1, column2, column3, column4,
+       strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime'), strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')
+FROM (VALUES ('담당', 1, 1, 1), ('팀장', 0, 1, 2), ('센터장', 1, 1, 3), ('대표', 0, 0, 4));
 `,
   },
 ];

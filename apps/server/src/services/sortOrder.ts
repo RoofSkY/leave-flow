@@ -8,6 +8,7 @@ const LISTS = {
   leave_types: { where: "WHERE deleted = 0", orderBy: "sort_order, id", entity: "leave_type", label: "휴가 종류" },
   departments: { where: "", orderBy: "sort_order, name", entity: "department", label: "소속" },
   categories: { where: "", orderBy: "sort_order, name", entity: "category", label: "구분" },
+  approval_roles: { where: "", orderBy: "sort_order, name", entity: "approval_role", label: "결재칸" },
 } as const satisfies Record<string, { where: string; orderBy: string; entity: AuditEntity; label: string }>;
 
 /**
