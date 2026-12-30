@@ -8,6 +8,7 @@ import { resolveApprovalRoles } from "../services/approvalRoles.ts";
 import { writeAudit } from "../services/audit.ts";
 import { adminAccountBlock } from "../services/auth.ts";
 import { assertNoDisplayNameOverlap } from "../services/displayNames.ts";
+import { runAutoGrants } from "../services/grantRules.ts";
 import { deleteEmployee, employeeDeleteCheck } from "../services/purge.ts";
 import { getEmployee, listEmployees } from "../services/queries.ts";
 import { categoryExists } from "./categories.ts";
@@ -23,6 +24,7 @@ const FIELD_LABELS: [keyof EmployeeInput, string][] = [
   ["emergencyContact", "비상연락처"],
   ["approvalRoles", "결재칸"],
   ["category", "구분"],
+  ["hiredOn", "입사일"],
 ];
 
 /** 바뀐 항목 이름 (변경 이력 요약용) */
@@ -72,8 +74,8 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
       const id = execute(
         db,
         `INSERT INTO employees (name, department, color, work_days, work_start, work_end, emergency_contact,
-           approval_roles, category, active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+           approval_roles, category, hired_on, active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
         [
           input.name,
           input.department,
@@ -84,6 +86,7 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
           input.emergencyContact,
           JSON.stringify(approvalRoles),
           input.category,
+          input.hiredOn,
           now,
           now,
         ],
@@ -96,6 +99,7 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
         { entity: "employee", entityId: id, employeeId: id, action: "create", summary: `${e.name} 직원 등록`, after: e },
         now,
       );
+      runAutoGrants(ctx, clientIp(req));
       return e;
     });
     return reply.status(201).send(created);
@@ -113,7 +117,7 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
       execute(
         db,
         `UPDATE employees SET name = ?, department = ?, color = ?, work_days = ?, work_start = ?, work_end = ?,
-           emergency_contact = ?, approval_roles = ?, category = ?, updated_at = ?
+           emergency_contact = ?, approval_roles = ?, category = ?, hired_on = ?, updated_at = ?
          WHERE id = ?`,
         [
           input.name,
@@ -125,6 +129,7 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
           input.emergencyContact,
           JSON.stringify(approvalRoles),
           input.category,
+          input.hiredOn,
           now,
           id,
         ],
@@ -147,6 +152,7 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
         },
         now,
       );
+      runAutoGrants(ctx, clientIp(req));
       return after;
     });
   });
@@ -178,6 +184,7 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
         },
         now,
       );
+      runAutoGrants(ctx, clientIp(req));
       return after;
     });
   };

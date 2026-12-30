@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  grantRuleInput,
   leaveTypeAppliesTo,
   leaveTypeInput,
   localToday,
@@ -26,11 +27,15 @@ import {
   useToast,
 } from "../ui/index.tsx";
 import { apiFieldErrors, checkInput, type FieldErrors } from "./formErrors.ts";
+import { GrantRulesField, rowToRule, ruleRows, type RuleRow } from "./GrantRulesField.tsx";
 import { BALANCE_MODE_LABELS } from "./labels.ts";
 import { LeaveTypeRuleChangeModal } from "./LeaveTypeRuleChangeModal.tsx";
 import "./masters.css";
 
 const BALANCE_MODES: readonly BalanceMode[] = ["yearly", "cumulative", "expire_date", "grant_period", "used_up"];
+
+/** 부여 규칙만 빈칸을 허용하는 줄로 */
+type FormState = Omit<LeaveTypeInput, "grantRules"> & { grantRules: RuleRow[] };
 
 /** 휴가 종류 추가·수정. leaveType = null 이면 새로 추가 */
 export function LeaveTypeFormModal({
@@ -46,7 +51,7 @@ export function LeaveTypeFormModal({
   const formId = useId();
   const qc = useQueryClient();
   const toast = useToast();
-  const [form, setForm] = useState<LeaveTypeInput>(() =>
+  const [form, setForm] = useState<FormState>(() =>
     leaveType
       ? {
           name: leaveType.name,
@@ -60,6 +65,8 @@ export function LeaveTypeFormModal({
           hideAfterDate: leaveType.hideAfterDate,
           hideAfterMonths: leaveType.hideAfterMonths,
           target: leaveType.target,
+          grantRules: ruleRows(leaveType.grantRules),
+          grantRulesFrom: leaveType.grantRulesFrom,
           sortOrder: leaveType.sortOrder,
         }
       : {
@@ -74,11 +81,15 @@ export function LeaveTypeFormModal({
           hideAfterDate: null,
           hideAfterMonths: null,
           target: null,
+          grantRules: [],
+          grantRulesFrom: null,
           sortOrder: nextSortOrder,
         },
   );
   const [errors, setErrors] = useState<FieldErrors>({});
-  const set = <K extends keyof LeaveTypeInput>(key: K, value: LeaveTypeInput[K]) =>
+  /** 부여 규칙 줄마다의 오류 (줄 key → 메시지) */
+  const [ruleErrors, setRuleErrors] = useState<Record<number, string>>({});
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
   /** 기록이 있는 종류의 잔여 방식을 바꿔 저장하기 전, 직원별 잔여 변화를 확인하는 중인 값 */
   const [ruleChange, setRuleChange] = useState<LeaveTypeInput | null>(null);
@@ -113,9 +124,7 @@ export function LeaveTypeFormModal({
   const categoryNames = (categoriesQ.data ?? []).map((c) => c.name);
   const toggleCategory = (name: string, on: boolean) =>
     setTarget({ categories: categoryNames.filter((n) => toggle(target?.categories ?? [], name, on).includes(n)) });
-  const covered = target
-    ? (employeesQ.data ?? []).filter((e) => e.active && leaveTypeAppliesTo({ target }, e))
-    : [];
+  const covered = (employeesQ.data ?? []).filter((e) => e.active && leaveTypeAppliesTo({ target }, e));
 
   const save = useMutation({
     mutationFn: (input: LeaveTypeInput) =>
@@ -137,9 +146,16 @@ export function LeaveTypeFormModal({
   const requestClose = useGuardedClose(form, onClose, save.isPending);
 
   const submit = () => {
-    const r = checkInput(leaveTypeInput, form);
+    const lineErrors: Record<number, string> = {};
+    for (const row of form.grantRules) {
+      const line = checkInput(grantRuleInput, rowToRule(row));
+      if (!line.ok) lineErrors[row.key] = Object.values(line.errors)[0] ?? "규칙이 올바르지 않습니다.";
+    }
+    setRuleErrors(lineErrors);
+    const r = checkInput(leaveTypeInput, { ...form, grantRules: form.grantRules.map(rowToRule) });
     if (!r.ok) {
-      setErrors(r.errors);
+      // 줄 아래에 보여 준 오류는 목록 아래에 또 쓰지 않음
+      setErrors(Object.keys(lineErrors).length > 0 ? { ...r.errors, grantRules: undefined } : r.errors);
       return;
     }
     setErrors({});
@@ -425,6 +441,17 @@ export function LeaveTypeFormModal({
               </span>
             </div>
           ))}
+
+        <GrantRulesField
+          rows={form.grantRules}
+          from={form.grantRulesFrom ?? ""}
+          onChange={(rows) => set("grantRules", rows)}
+          onFromChange={(date) => set("grantRulesFrom", date || null)}
+          rowErrors={ruleErrors}
+          error={errors.grantRules}
+          fromError={errors.grantRulesFrom}
+          employees={covered}
+        />
       </form>
       {leaveType && ruleChange && (
         <LeaveTypeRuleChangeModal

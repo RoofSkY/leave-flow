@@ -119,7 +119,7 @@ export async function deleteEmployee(ctx: AppContext, ip: string, id: number, co
     if (keepRow) {
       execute(
         db,
-        `UPDATE employees SET name = '', emergency_contact = '', active = 0, deleted = 1, updated_at = ?
+        `UPDATE employees SET name = '', emergency_contact = '', hired_on = NULL, active = 0, deleted = 1, updated_at = ?
          WHERE id = ?`,
         [now, id],
       );

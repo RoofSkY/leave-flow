@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { LeaveType } from "@leave-flow/shared";
+import { formatDotDate, type LeaveType } from "@leave-flow/shared";
 import { useDragReorder } from "../../components/masters/dragReorder.ts";
 import { BALANCE_MODE_LABELS, balanceRuleText, targetRuleText } from "../../components/masters/labels.ts";
 import { LeaveTypeFormModal } from "../../components/masters/LeaveTypeFormModal.tsx";
@@ -162,6 +162,11 @@ export function LeaveTypesPage() {
                   <td className="nowrap">
                     {BALANCE_MODE_LABELS[t.balanceMode].name}
                     <span className="cell-sub">{balanceRuleText(t)}</span>
+                    {t.grantRulesFrom && (
+                      <span className="cell-sub">
+                        부여 규칙 {t.grantRules.length}줄 ({formatDotDate(t.grantRulesFrom)}부터)
+                      </span>
+                    )}
                   </td>
                   <td>{targetText(t)}</td>
                   <td>{t.active ? <Badge tone="success">활성</Badge> : <Badge>비활성</Badge>}</td>

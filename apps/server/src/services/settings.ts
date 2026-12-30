@@ -39,6 +39,12 @@ export function saveSettings(db: Db, s: Settings): void {
   setValue(db, WORK_END_KEY, s.defaultWorkEnd);
 }
 
+const AUTO_GRANT_KEY = "grants.auto";
+
+/** 부여 규칙의 부여 방식: true = 자동으로 부여, false(기본) = 관리자가 확인하고 부여 */
+export const getAutoGrant = (db: Db): boolean => getValue<boolean>(db, AUTO_GRANT_KEY, false);
+export const saveAutoGrant = (db: Db, auto: boolean): void => setValue(db, AUTO_GRANT_KEY, auto);
+
 const FOOTER_IMAGE_KEY = "print.footerImage";
 const FOOTER_LAYOUT_KEY = "print.footerLayout";
 

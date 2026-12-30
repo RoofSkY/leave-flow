@@ -6,6 +6,7 @@ import type {
   Category,
   Department,
   Employee,
+  GrantRuleStatus,
   Holiday,
   LeaveType,
   Settings,
@@ -30,6 +31,8 @@ export const qk = {
   holidays: (from: string, to: string, includeInactive = false) =>
     ["holidays", from, to, { includeInactive }] as const,
   grants: (params: object = {}) => ["grants", params] as const,
+  /** 부여 규칙의 할 부여·부여 방식 (grants 로 함께 무효화) */
+  grantRules: () => ["grants", "rules"] as const,
   openingBalances: (params: object = {}) => ["opening-balances", params] as const,
   leaveRequests: (params: object = {}) => ["leave-requests", params] as const,
   leaveRequest: (id: number) => ["leave-requests", "detail", id] as const,
@@ -99,6 +102,11 @@ export function useHolidays(from: string, to: string, includeInactive = false) {
     queryKey: qk.holidays(from, to, includeInactive),
     queryFn: () => api.get<Holiday[]>(`/api/holidays${qs({ from, to, includeInactive })}`),
   });
+}
+
+/** 부여 규칙의 할 부여·확인할 자동 부여·부여 방식 (관리자만) */
+export function useGrantRules() {
+  return useQuery({ queryKey: qk.grantRules(), queryFn: () => api.get<GrantRuleStatus>("/api/grant-rules") });
 }
 
 /**

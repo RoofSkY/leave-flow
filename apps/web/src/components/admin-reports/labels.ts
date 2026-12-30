@@ -25,6 +25,7 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   deactivate: "비활성화",
   delete: "삭제",
   print: "출력",
+  skip_grant: "부여 건너뜀",
   accrue: "적립",
   recalculate: "재계산",
   backup: "백업",

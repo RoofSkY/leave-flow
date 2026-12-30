@@ -12,6 +12,7 @@ import { registerAuthRoutes } from "./routes/auth.ts";
 import { registerBalanceRoutes } from "./routes/balances.ts";
 import { registerCalendarRoutes } from "./routes/calendar.ts";
 import { registerEmployeeRoutes } from "./routes/employees.ts";
+import { registerGrantRuleRoutes } from "./routes/grantRules.ts";
 import { registerGrantRoutes } from "./routes/grants.ts";
 import { registerHolidayRoutes } from "./routes/holidays.ts";
 import { registerLeaveRequestRoutes } from "./routes/leaveRequests.ts";
@@ -165,6 +166,7 @@ export async function buildApp(ctx: AppContext, opts: BuildAppOptions): Promise<
       registerEmployeeRoutes(api, ctx);
       registerLeaveTypeRoutes(api, ctx);
       registerGrantRoutes(api, ctx);
+      registerGrantRuleRoutes(api, ctx);
       registerOpeningBalanceRoutes(api, ctx);
       registerSettingsRoutes(api, ctx);
       registerDepartmentRoutes(api, ctx);

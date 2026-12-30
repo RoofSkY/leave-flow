@@ -35,6 +35,7 @@ const ACTIONS: Record<AuditAction, true> = {
   deactivate: true,
   delete: true,
   print: true,
+  skip_grant: true,
   accrue: true,
   recalculate: true,
   backup: true,

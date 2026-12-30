@@ -4,6 +4,7 @@ import type {
   BalanceMode,
   Employee,
   Grant,
+  GrantRule,
   Holiday,
   LeaveRequest,
   LeaveRequestItem,
@@ -40,6 +41,7 @@ function employeeFromRow(r: Row): Employee {
     approvalRoles: parseJson<string[]>(r.approval_roles, []),
     category: String(r.category),
     isSocialServiceAgent: toBool(r.social_service_agent),
+    hiredOn: toNullableStr(r.hired_on),
     active: toBool(r.active),
     createdAt: String(r.created_at),
     updatedAt: String(r.updated_at),
@@ -98,6 +100,8 @@ function leaveTypeFromRow(r: Row, employeeIds?: number[]): LeaveType {
     hideAfterDate: toNullableStr(r.hide_after_date),
     hideAfterMonths: toNullableNum(r.hide_after_months),
     target: restricted ? { departments, categories, employeeIds: employeeIds ?? [] } : null,
+    grantRules: parseJson<GrantRule[]>(r.grant_rules, []),
+    grantRulesFrom: toNullableStr(r.grant_rules_from),
     sortOrder: toNum(r.sort_order),
     active: toBool(r.active),
     inUse: toBool(r.in_use),
@@ -148,8 +152,9 @@ export function getLeaveType(db: Db, id: number): LeaveType | null {
   return r ? leaveTypeFromRow(r, leaveTypeEmployeeIds(db, id).get(id)) : null;
 }
 
-/** 부여 내역 조회 열: leave_grants 를 g 로 두고 적립한 시간외근무 신청서의 종류를 함께 (grantFromRow) */
-export const GRANT_COLUMNS = "g.*, (SELECT o.kind FROM overtime_requests o WHERE o.id = g.overtime_request_id) AS overtime_kind";
+/** 부여 내역 조회 열: leave_grants 를 g 로 두고 적립한 시간외근무 신청서의 종류, 규칙으로 부여했는지를 함께 (grantFromRow) */
+export const GRANT_COLUMNS = `g.*, (SELECT o.kind FROM overtime_requests o WHERE o.id = g.overtime_request_id) AS overtime_kind,
+  EXISTS (SELECT 1 FROM rule_grants x WHERE x.grant_id = g.id) AS by_rule`;
 
 export function grantFromRow(r: Row): Grant {
   const kind = r.overtime_kind;
@@ -163,6 +168,7 @@ export function grantFromRow(r: Row): Grant {
     source: r.source === "overtime" ? "overtime" : "manual",
     overtimeRequestId: r.overtime_request_id == null ? null : toNum(r.overtime_request_id),
     overtimeKind: kind === "general" || kind === "soldier" || kind === "award" ? kind : null,
+    byRule: toBool(r.by_rule),
     createdAt: String(r.created_at),
     updatedAt: String(r.updated_at),
   };

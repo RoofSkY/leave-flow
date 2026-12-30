@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { dayMinutesOf, formatLeaveMinutes, type Grant } from "@leave-flow/shared";
+import { dayMinutesOf, formatLeaveMinutes, localToday, type Grant } from "@leave-flow/shared";
 import { Link, useSearchParams } from "react-router";
 import {
   FilterButton,
@@ -14,6 +14,7 @@ import {
 import { NO_FILTER, useEmployeeFilterMatch } from "../../components/form/EmployeeFilter.tsx";
 import { BalanceSummary } from "../../components/masters/BalanceSummary.tsx";
 import { GrantFormModal } from "../../components/masters/GrantFormModal.tsx";
+import { RuleGrantsModal } from "../../components/masters/RuleGrantsModal.tsx";
 import { overtimeHref } from "../../components/overtime/labels.ts";
 import {
   Badge,
@@ -29,7 +30,7 @@ import {
 } from "../../components/ui/index.tsx";
 import { api, errorMessage, qs } from "../../lib/api.ts";
 import { currentYear, formatDateKo, formatDateList } from "../../lib/format.ts";
-import { invalidateLeaveData, qk, useEmployees, useLeaveTypes } from "../../lib/queries.ts";
+import { invalidateLeaveData, qk, useEmployees, useGrantRules, useLeaveTypes } from "../../lib/queries.ts";
 import { useSaveFilter, useSavedFilter } from "../../lib/savedFilters.ts";
 import "./masters.css";
 
@@ -48,6 +49,22 @@ export function GrantsPage() {
   useSaveFilter("grants", { employee: filter, typeIds });
   const [filterOpen, setFilterOpen] = useState(false);
   const [editing, setEditing] = useState<Grant | "new" | null>(null);
+  // 규칙으로 부여하는 창은 주소로 엶 (?rules=1, 알림에서 옴)
+  const rulesOpen = params.get("rules") === "1";
+  const setRulesOpen = (on: boolean) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (on) next.set("rules", "1");
+        else next.delete("rules");
+        return next;
+      },
+      { replace: true },
+    );
+  const ruleStatus = useGrantRules().data;
+  const ruleCount = ruleStatus
+    ? ruleStatus.unseen.length + ruleStatus.due.filter((d) => d.dueOn <= localToday()).length
+    : 0;
 
   const filters = { from: period.from, to: period.to };
   const grants = useQuery({
@@ -103,9 +120,14 @@ export function GrantsPage() {
         title="부여 내역"
         description="직원별 휴가 부여를 날짜·양·비고로 기록합니다. 새해 부여량도 여기서 입력합니다. 여러 직원을 골라 한 번에 부여할 수 있습니다."
         actions={
-          <Button variant="primary" disabled={!canAdd} onClick={() => setEditing("new")}>
-            부여 추가
-          </Button>
+          <>
+            {(allTypes.some((t) => t.active && t.grantRules.length > 0) || ruleCount > 0) && (
+              <Button onClick={() => setRulesOpen(true)}>규칙으로 부여{ruleCount > 0 && ` (${ruleCount})`}</Button>
+            )}
+            <Button variant="primary" disabled={!canAdd} onClick={() => setEditing("new")}>
+              부여 추가
+            </Button>
+          </>
         }
       />
 
@@ -201,7 +223,7 @@ export function GrantsPage() {
                         {g.note || <span className="faint">-</span>}
                       </div>
                     </td>
-                    <td>{g.source === "overtime" ? <Badge tone="accent">시간외근무</Badge> : <Badge>직접 입력</Badge>}</td>
+                    <td>{g.source === "overtime" ? <Badge tone="accent">시간외근무</Badge> : <Badge>{g.byRule ? "부여 규칙" : "직접 입력"}</Badge>}</td>
                     <td>
                       {g.source === "overtime" ? (
                         <Link
@@ -239,6 +261,7 @@ export function GrantsPage() {
         </div>
       )}
 
+      {rulesOpen && <RuleGrantsModal onClose={() => setRulesOpen(false)} />}
       {editing && (
         <GrantFormModal
           grant={editing === "new" ? null : editing}

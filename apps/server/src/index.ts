@@ -7,6 +7,7 @@ import { loadConfig } from "./config.ts";
 import { createContext } from "./context.ts";
 import { openDatabase } from "./db/index.ts";
 import { applyPendingRestore, startBackupScheduler } from "./services/backup.ts";
+import { startGrantScheduler } from "./services/grantRules.ts";
 import { importGoogleHolidaysOnStart } from "./services/googleHolidays.ts";
 import { startUpdateScheduler } from "./services/updater.ts";
 import { APP_VERSION } from "./version.ts";
@@ -59,6 +60,7 @@ const requestExit = (code: number) => {
 const app = await buildApp(ctx, { requestExit });
 
 stoppers.push(startBackupScheduler(ctx));
+stoppers.push(startGrantScheduler(ctx));
 stoppers.push(startUpdateScheduler(ctx, requestExit));
 
 process.on("SIGINT", () => void shutdown(0));

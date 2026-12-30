@@ -88,9 +88,48 @@ export const employeeInput = z
       .array(z.string({ error: "결재칸이 올바르지 않습니다." }))
       .min(1, "결재칸을 하나 이상 선택하세요."),
     category: trimmed(30, "구분"),
+    /** 입사일 (부여 규칙의 근속 기준). null(또는 생략) = 모름 */
+    hiredOn: dateString.nullish().transform((v) => v ?? null),
   })
   .superRefine((v, ctx) => addWorkHourIssues(v.workStart, v.workEnd, ctx, "workStart", "workEnd"));
 export type EmployeeInput = z.infer<typeof employeeInput>;
+
+/**
+ * 관리 화면에서 직접 입력하는 부여량: 일 + 시간 + 분(10분 단위).
+ * 서버가 직원마다 "1일 = 그 직원의 하루 근무시간"으로 분으로 바꿔 저장한다.
+ */
+const grantAmountFields = {
+  days: z
+    .number({ error: "부여량(일)을 숫자로 입력하세요." })
+    .int("부여량(일)은 정수로 입력하세요.")
+    .min(0, "부여량은 0 이상이어야 합니다.")
+    .max(9999, "부여량(일)은 9999 이하로 입력하세요."),
+  hours: z
+    .number({ error: "부여량(시간)을 숫자로 입력하세요." })
+    .int("부여량(시간)은 정수로 입력하세요.")
+    .min(0, "부여량은 0 이상이어야 합니다.")
+    .max(99999, "부여량(시간)이 너무 큽니다."),
+  minutes: z
+    .number({ error: "부여량(분)을 숫자로 입력하세요." })
+    .int("부여량(분)은 정수로 입력하세요.")
+    .min(0, "부여량은 0 이상이어야 합니다.")
+    .max(99999, "부여량(분)이 너무 큽니다.")
+    .refine((m) => m % LEAVE_STEP_MINUTES === 0, "부여량(분)은 10분 단위로 입력하세요.")
+    .default(0),
+};
+const grantAmountPositive = (v: { days: number; hours: number; minutes: number }) =>
+  v.days > 0 || v.hours > 0 || v.minutes > 0;
+const GRANT_AMOUNT_REQUIRED = { error: "부여량을 입력하세요.", path: ["days"] };
+
+const GRANT_FROM_MESSAGE = "근속은 0개월~50년 사이로 입력하세요.";
+/** 부여 규칙 한 줄: 근속 fromMonths 개월부터 다음 줄 전까지 cycle 마다 그 양을 부여 */
+export const grantRuleInput = z
+  .object({
+    fromMonths: z.number({ error: GRANT_FROM_MESSAGE }).int(GRANT_FROM_MESSAGE).min(0, GRANT_FROM_MESSAGE).max(600, GRANT_FROM_MESSAGE),
+    cycle: z.enum(["once", "monthly", "hire_year", "jan1"], { error: "주기를 선택하세요." }),
+    ...grantAmountFields,
+  })
+  .refine(grantAmountPositive, GRANT_AMOUNT_REQUIRED);
 
 const optionalInt = z.number({ error: "숫자로 입력하세요." }).int("정수로 입력하세요.").nullable().optional();
 
@@ -137,6 +176,14 @@ export const leaveTypeInput = z
         error: "적용 대상으로 소속·구분·직원 중 하나 이상을 고르세요.",
       })
       .nullish(),
+    /** 부여 규칙 (근속 기간마다 한 줄). 빈 배열(또는 생략) = 규칙 없음 */
+    grantRules: z
+      .array(grantRuleInput)
+      .max(30, "부여 규칙은 30줄까지 넣을 수 있습니다.")
+      .refine((rules) => new Set(rules.map((r) => r.fromMonths)).size === rules.length, "근속이 같은 줄이 있습니다.")
+      .default([]),
+    /** 규칙 적용 시작일: 부여일이 이 날부터인 것만 규칙으로 부여 (규칙이 있으면 필수) */
+    grantRulesFrom: dateString.nullish(),
     sortOrder: z
       .number({ error: "표시 순서를 숫자로 입력하세요." })
       .int("표시 순서는 정수로 입력하세요.")
@@ -146,6 +193,9 @@ export const leaveTypeInput = z
     confirmRuleChange: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
+    if (v.grantRules.length > 0 && !v.grantRulesFrom) {
+      ctx.addIssue({ code: "custom", message: "규칙 적용 시작일을 입력하세요.", path: ["grantRulesFrom"] });
+    }
     if (v.balanceMode === "expire_date") {
       const m = v.expireMonth ?? 0;
       if (m < 1 || m > 12) {
@@ -186,6 +236,8 @@ export const leaveTypeInput = z
     hideWhenEmpty: v.deducts ? (v.hideWhenEmpty ?? v.balanceMode === "used_up") : false,
     hideAfterDate: v.hideAfterDate ?? null,
     hideAfterMonths: v.hideAfterMonths ?? null,
+    grantRules: [...v.grantRules].sort((a, b) => a.fromMonths - b.fromMonths),
+    grantRulesFrom: v.grantRules.length > 0 ? (v.grantRulesFrom ?? null) : null,
     target: v.target
       ? {
           departments: v.target.departments,
@@ -195,33 +247,6 @@ export const leaveTypeInput = z
       : null,
   }));
 export type LeaveTypeInput = z.infer<typeof leaveTypeInput>;
-
-/**
- * 관리 화면에서 직접 입력하는 부여량: 일 + 시간 + 분(10분 단위).
- * 서버가 직원마다 "1일 = 그 직원의 하루 근무시간"으로 분으로 바꿔 저장한다.
- */
-const grantAmountFields = {
-  days: z
-    .number({ error: "부여량(일)을 숫자로 입력하세요." })
-    .int("부여량(일)은 정수로 입력하세요.")
-    .min(0, "부여량은 0 이상이어야 합니다.")
-    .max(9999, "부여량(일)은 9999 이하로 입력하세요."),
-  hours: z
-    .number({ error: "부여량(시간)을 숫자로 입력하세요." })
-    .int("부여량(시간)은 정수로 입력하세요.")
-    .min(0, "부여량은 0 이상이어야 합니다.")
-    .max(99999, "부여량(시간)이 너무 큽니다."),
-  minutes: z
-    .number({ error: "부여량(분)을 숫자로 입력하세요." })
-    .int("부여량(분)은 정수로 입력하세요.")
-    .min(0, "부여량은 0 이상이어야 합니다.")
-    .max(99999, "부여량(분)이 너무 큽니다.")
-    .refine((m) => m % LEAVE_STEP_MINUTES === 0, "부여량(분)은 10분 단위로 입력하세요.")
-    .default(0),
-};
-const grantAmountPositive = (v: { days: number; hours: number; minutes: number }) =>
-  v.days > 0 || v.hours > 0 || v.minutes > 0;
-const GRANT_AMOUNT_REQUIRED = { error: "부여량을 입력하세요.", path: ["days"] };
 
 export const grantInput = z
   .object({
@@ -300,6 +325,28 @@ export const settingsInput = z
     defaultWorkEnd: timeString,
   })
   .superRefine((v, ctx) => addWorkHourIssues(v.defaultWorkStart, v.defaultWorkEnd, ctx, "defaultWorkStart", "defaultWorkEnd"));
+
+/** 부여 규칙의 부여 방식 저장: true = 부여일이 되면 자동으로 부여, false = 관리자가 확인하고 부여 */
+export const grantModeInput = z.object({ auto: z.boolean({ error: "부여 방식을 고르세요." }) });
+
+/** 부여 규칙으로 할 부여 하나 (서버가 보낸 DueGrant 를 가리킴) */
+const dueGrantRef = z.object({ employeeId: idSchema, leaveTypeId: idSchema, key: z.string(), dueOn: dateString });
+const DUE_GRANT_REQUIRED = "부여할 휴가를 하나 이상 고르세요.";
+
+/** 확인하고 부여: 고른 것 + 고친 양 */
+export const ruleGrantInput = z.object({
+  items: z
+    .array(dueGrantRef.extend(grantAmountFields).refine(grantAmountPositive, GRANT_AMOUNT_REQUIRED))
+    .min(1, DUE_GRANT_REQUIRED),
+});
+export type RuleGrantInput = z.infer<typeof ruleGrantInput>;
+
+/** 규칙에 따른 부여를 건너뜀 (다시 나오지 않음) */
+export const ruleGrantSkipInput = z.object({ items: z.array(dueGrantRef).min(1, DUE_GRANT_REQUIRED) });
+export type RuleGrantSkipInput = z.infer<typeof ruleGrantSkipInput>;
+
+/** 자동으로 부여한 것을 확인함 (알림에서 뺌) */
+export const autoGrantSeenInput = z.object({ grantIds: z.array(idSchema).min(1) });
 
 /** 푸터 이미지 파일 최대 크기 (서버 bodyLimit 2MB 안에 base64 로 들어가야 함) */
 export const FOOTER_IMAGE_MAX_BYTES = 1024 * 1024;

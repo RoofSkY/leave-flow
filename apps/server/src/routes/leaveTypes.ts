@@ -7,6 +7,7 @@ import { clientIp, parseId, parseInput, queryBool } from "../lib/http.ts";
 import { writeAudit } from "../services/audit.ts";
 import { previewRuleChange } from "../services/balances.ts";
 import { assertNoDisplayNameOverlap } from "../services/displayNames.ts";
+import { runAutoGrants } from "../services/grantRules.ts";
 import { cleanupDeletedRows, deleteLeaveType, leaveTypeDeleteCheck } from "../services/purge.ts";
 import { getLeaveType, listLeaveTypes } from "../services/queries.ts";
 import { saveSortOrder } from "../services/sortOrder.ts";
@@ -83,8 +84,9 @@ export function registerLeaveTypeRoutes(app: FastifyInstance, ctx: AppContext): 
       const id = execute(
         db,
         `INSERT INTO leave_types (name, display_name, deducts, balance_mode, expire_month, expire_day, valid_months,
-           hide_when_empty, hide_after_date, hide_after_months, sort_order, active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+           hide_when_empty, hide_after_date, hide_after_months, grant_rules, grant_rules_from, sort_order, active,
+           created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
         [
           input.name,
           input.displayName,
@@ -96,6 +98,8 @@ export function registerLeaveTypeRoutes(app: FastifyInstance, ctx: AppContext): 
           fromBool(input.hideWhenEmpty),
           input.hideAfterDate,
           input.hideAfterMonths,
+          JSON.stringify(input.grantRules),
+          input.grantRulesFrom,
           input.sortOrder,
           now,
           now,
@@ -110,6 +114,7 @@ export function registerLeaveTypeRoutes(app: FastifyInstance, ctx: AppContext): 
         { entity: "leave_type", entityId: id, action: "create", summary: `${t.name} 휴가 종류 추가`, after: t },
         now,
       );
+      runAutoGrants(ctx, clientIp(req));
       return t;
     });
     return reply.status(201).send(created);
@@ -133,7 +138,8 @@ export function registerLeaveTypeRoutes(app: FastifyInstance, ctx: AppContext): 
       execute(
         db,
         `UPDATE leave_types SET name = ?, display_name = ?, deducts = ?, balance_mode = ?, expire_month = ?, expire_day = ?,
-           valid_months = ?, hide_when_empty = ?, hide_after_date = ?, hide_after_months = ?, sort_order = ?, updated_at = ?
+           valid_months = ?, hide_when_empty = ?, hide_after_date = ?, hide_after_months = ?,
+           grant_rules = ?, grant_rules_from = ?, sort_order = ?, updated_at = ?
          WHERE id = ?`,
         [
           input.name,
@@ -146,6 +152,8 @@ export function registerLeaveTypeRoutes(app: FastifyInstance, ctx: AppContext): 
           fromBool(input.hideWhenEmpty),
           input.hideAfterDate,
           input.hideAfterMonths,
+          JSON.stringify(input.grantRules),
+          input.grantRulesFrom,
           input.sortOrder,
           now,
           id,
@@ -168,6 +176,7 @@ export function registerLeaveTypeRoutes(app: FastifyInstance, ctx: AppContext): 
         },
         now,
       );
+      runAutoGrants(ctx, clientIp(req));
       return after;
     });
   });
@@ -212,6 +221,7 @@ export function registerLeaveTypeRoutes(app: FastifyInstance, ctx: AppContext): 
         },
         now,
       );
+      runAutoGrants(ctx, clientIp(req));
       return after;
     });
   };

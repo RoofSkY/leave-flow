@@ -516,4 +516,27 @@ SELECT column1, column2, column3, column4,
 FROM (VALUES ('담당', 1, 1, 1), ('팀장', 0, 1, 2), ('센터장', 1, 1, 3), ('대표', 0, 0, 4));
 `,
   },
+  {
+    version: 18,
+    name: "grant_rules",
+    sql: `
+-- 입사일 (부여 규칙의 근속 기준)
+ALTER TABLE employees ADD COLUMN hired_on TEXT;
+-- 부여 규칙: 근속 기간마다 [{fromMonths, cycle, days, hours, minutes}] 와 적용 시작일
+ALTER TABLE leave_types ADD COLUMN grant_rules TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE leave_types ADD COLUMN grant_rules_from TEXT;
+-- 규칙에 따라 부여했거나(grant_id) 건너뛴(NULL) 것 → 다시 부여하지 않음.
+-- 부여 내역을 지워도 행은 남음 (지운 부여를 자동으로 다시 넣지 않게)
+CREATE TABLE rule_grants (
+  employee_id   INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  leave_type_id INTEGER NOT NULL REFERENCES leave_types(id) ON DELETE CASCADE,
+  rule_key      TEXT    NOT NULL,                                            -- 근속 개월 'm12' 또는 연도 'y2027'
+  grant_id      INTEGER REFERENCES leave_grants(id) ON DELETE SET NULL,
+  unseen        INTEGER NOT NULL DEFAULT 0 CHECK (unseen IN (0, 1)),         -- 자동으로 부여했고 관리자가 아직 확인하지 않음
+  created_at    TEXT    NOT NULL,
+  PRIMARY KEY (employee_id, leave_type_id, rule_key)
+);
+CREATE INDEX rule_grants_grant ON rule_grants (grant_id);
+`,
+  },
 ];

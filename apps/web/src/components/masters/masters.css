@@ -132,6 +132,100 @@
   }
 }
 
+/* 부여 규칙: 줄마다 [근속 년·개월][✕] / [주기][일][시간][분] */
+.rule-list,
+.rule-next {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rule-list {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.rule-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.rule-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 10px 12px;
+}
+.rule-row .amount-input .amount-box {
+  width: 60px;
+}
+.rule-row-amount,
+.rule-row .field-error {
+  grid-column: 1 / -1;
+}
+.rule-row-amount .select {
+  width: 140px;
+}
+.rule-next {
+  max-height: 180px;
+  overflow-y: auto;
+  font-size: 13px;
+}
+.rule-next li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+  padding: 2px 0;
+}
+
+/* 규칙으로 부여: 한 줄에 직원·종류·부여일과 양 */
+.rule-grants-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+.rule-grants-head .section-title {
+  margin: 0;
+}
+.rule-list + .field-hint {
+  margin: 8px 0 0;
+}
+.rule-grant {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 12px;
+}
+.rule-grant-who {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.rule-grant .amount-input .amount-box {
+  width: 60px;
+}
+.rule-grant .field-error {
+  flex-basis: 100%;
+}
+
+/* 좁은 화면: 숫자 칸을 줄여 단위(개월부터·분)가 다음 줄로 떨어지지 않게 */
+@media (max-width: 560px) {
+  .rule-list .amount-input {
+    gap: 4px;
+  }
+  .rule-row .amount-input .amount-box,
+  .rule-grant .amount-input .amount-box {
+    width: 48px;
+    padding-inline: 6px;
+  }
+}
+
+/* 부여 방식 라디오 아래 설명: 글자 시작을 라디오 이름에 맞춤 */
+.grant-mode-desc {
+  margin: 2px 0 0 22px;
+}
+
 /* 잔여 요약 (부여 내역 화면, 연회색 바탕 위 흰 카드) */
 .balance-summary {
   display: grid;

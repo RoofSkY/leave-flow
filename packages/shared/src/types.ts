@@ -23,6 +23,8 @@ export interface Employee {
   category: string;
   /** 구분이 "사회복무요원 특별휴가 대상"인지 (구분 설정에서 계산, 저장하지 않음) */
   isSocialServiceAgent: boolean;
+  /** 입사일 (부여 규칙의 근속 기준). null = 입력하지 않음 → 규칙으로 부여하지 않음 */
+  hiredOn: string | null;
   active: boolean;
   createdAt: string;
   updatedAt: string;
@@ -69,12 +71,50 @@ export interface LeaveType {
   hideAfterMonths: number | null;
   /** 적용 대상. null = 전체 직원 */
   target: LeaveTypeTarget | null;
+  /** 부여 규칙 (근속이 짧은 줄부터). 빈 배열 = 규칙 없음 */
+  grantRules: GrantRule[];
+  /** 규칙 적용 시작일: 부여일이 이 날부터인 것만. 규칙이 없으면 null */
+  grantRulesFrom: string | null;
   sortOrder: number;
   active: boolean;
   /** 부여·사용 기록이 있으면 true → 잔여 방식을 바꿀 때 직원별 잔여 변화 확인 필요 */
   inUse: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+/** 부여 주기: 한 번 / 매월(입사일과 같은 날) / 매년 입사일 / 매년 1월 1일 */
+export type GrantCycle = "once" | "monthly" | "hire_year" | "jan1";
+
+/** 부여 규칙 한 줄: 근속 fromMonths 개월부터 다음 줄 전까지 cycle 마다 부여할 양 (1일 = 그 직원의 하루 근무시간) */
+export interface GrantRule {
+  fromMonths: number;
+  cycle: GrantCycle;
+  days: number;
+  hours: number;
+  minutes: number;
+}
+
+/** 규칙에 따라 할 부여 (아직 부여하거나 건너뛰지 않음) */
+export interface DueGrant {
+  employee: Employee;
+  leaveTypeId: number;
+  leaveTypeName: string;
+  /** 몇 번째 부여인지 (ruleGrants) */
+  key: string;
+  dueOn: string;
+  /** 부여할 양(분) */
+  minutes: number;
+}
+
+/** 부여 규칙의 상태 (GET /api/grant-rules, 관리자) */
+export interface GrantRuleStatus {
+  /** 부여 방식: true = 자동으로 부여 */
+  auto: boolean;
+  /** 할 부여: 오늘부터 GRANT_AHEAD_DAYS 뒤까지 (날짜순) */
+  due: DueGrant[];
+  /** 자동으로 부여했고 아직 확인하지 않은 것 (날짜순) */
+  unseen: { employee: Employee; leaveTypeName: string; grant: Grant }[];
 }
 
 /** 휴가 종류의 잔여 방식을 바꾸면 오늘 잔여나 소멸 예정이 달라지는 직원 */
@@ -98,6 +138,8 @@ export interface Grant {
   /** 시간외근무 적립이면 그 신청서와 종류 (신청서로 가는 링크). 직접 입력은 null */
   overtimeRequestId: number | null;
   overtimeKind: OvertimeKind | null;
+  /** 부여 규칙으로 부여함 */
+  byRule: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -539,6 +581,7 @@ export type AuditAction =
   | "deactivate"
   | "delete"
   | "print"
+  | "skip_grant"
   | "accrue"
   | "recalculate"
   | "backup"

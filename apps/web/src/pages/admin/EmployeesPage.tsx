@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { Employee } from "@leave-flow/shared";
+import { formatDotDate, type Employee } from "@leave-flow/shared";
 import { EmployeeFormModal } from "../../components/masters/EmployeeFormModal.tsx";
 import { formatWorkDays } from "../../components/masters/labels.ts";
 import { PermanentDeleteModal } from "../../components/masters/PermanentDeleteModal.tsx";
@@ -108,6 +108,7 @@ export function EmployeesPage() {
                 <th>근무시간</th>
                 <th>비상연락처</th>
                 <th>구분</th>
+                <th>입사일</th>
                 <th>상태</th>
                 <th aria-label="작업" />
               </tr>
@@ -134,6 +135,7 @@ export function EmployeesPage() {
                       <span className="faint">-</span>
                     )}
                   </td>
+                  <td className="nowrap">{e.hiredOn ? formatDotDate(e.hiredOn) : <span className="faint">-</span>}</td>
                   <td>{e.active ? <Badge tone="success">활성</Badge> : <Badge>비활성</Badge>}</td>
                   <td>
                     <div className="row-actions">

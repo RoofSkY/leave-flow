@@ -13,7 +13,7 @@ import {
 import { api, errorMessage } from "../../lib/api.ts";
 import { formatHoursKo } from "../../lib/format.ts";
 import { invalidateLeaveData, useApprovalRoles, useCategories, useDepartments, useSettings } from "../../lib/queries.ts";
-import { PhoneInput, TimeSelect, allDayTimes } from "../form/index.tsx";
+import { DateInput, PhoneInput, TimeSelect, allDayTimes } from "../form/index.tsx";
 import { Button, Callout, Field, Modal, Select, TextInput, useGuardedClose, useToast } from "../ui/index.tsx";
 import { apiFieldErrors, checkInput, type FieldErrors } from "./formErrors.ts";
 import { ApprovalRoleChips, ColorPicker, FieldGroup, WeekdayChips, pickUnusedColor } from "./inputs.tsx";
@@ -29,8 +29,9 @@ function initialForm(
   work: { start: string; end: string },
 ): EmployeeInput {
   if (employee) {
-    const { name, department, color, workDays, workStart, workEnd, emergencyContact, approvalRoles, category } = employee;
-    return { name, department, color, workDays, workStart, workEnd, emergencyContact, approvalRoles, category };
+    const { name, department, color, workDays, workStart, workEnd, emergencyContact, approvalRoles, category, hiredOn } =
+      employee;
+    return { name, department, color, workDays, workStart, workEnd, emergencyContact, approvalRoles, category, hiredOn };
   }
   return {
     name: "",
@@ -42,6 +43,7 @@ function initialForm(
     emergencyContact: "",
     approvalRoles: [], // 결재칸 목록을 불러오면 '새 직원 기본'인 칸으로 채움
     category: "",
+    hiredOn: null,
   };
 }
 
@@ -284,6 +286,14 @@ export function EmployeeFormModal({
               </option>
             ))}
           </Select>
+        </Field>
+
+        <Field
+          label="입사일"
+          hint="휴가 종류에 정한 부여 규칙의 근속 기준입니다. 비워 두면 규칙으로 부여하지 않습니다."
+          error={errors.hiredOn}
+        >
+          <DateInput value={form.hiredOn ?? ""} invalid={!!errors.hiredOn} onChange={(v) => set("hiredOn", v || null)} />
         </Field>
 
         {employee && (
