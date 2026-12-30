@@ -22,6 +22,9 @@ export const overtimeApi = {
     api.put<OvertimeRequest>(`/api/overtime/${id}/submitted-on`, { submittedOn, baseUpdatedAt }),
   cancel: (id: number) => api.post<OvertimeRequest>(`/api/overtime/${id}/cancel`),
   restore: (id: number) => api.post<OvertimeRequest>(`/api/overtime/${id}/restore`),
+  /** 출력한 뒤 바뀜 알림 삭제 */
+  clearNotice: (id: number, baseUpdatedAt: string) =>
+    api.post<OvertimeRequest>(`/api/overtime/${id}/clear-notice`, { baseUpdatedAt }),
   printData: (id: number) => api.get<OvertimePrintData>(`/api/overtime/${id}/print-data`),
   /** 출력 기록. submittedOn: 일반에서 고른 제출일 (없으면 저장된 제출일, 미제출이면 오늘) */
   print: (id: number, submittedOn?: string) => api.post<OvertimePrintData>(`/api/overtime/${id}/print`, { submittedOn }),

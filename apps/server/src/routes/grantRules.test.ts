@@ -1,4 +1,4 @@
-import type { AuditLogPage, Employee, Grant, GrantRule, GrantRuleStatus, LeaveType } from "@leave-flow/shared";
+import type { AuditLogPage, Employee, Grant, GrantRule, GrantRuleStatus, LeaveType, MyNotices } from "@leave-flow/shared";
 import { describe, expect, it } from "vitest";
 import { startGrantScheduler } from "../services/grantRules.ts";
 import { createTestApp, insertDepartment, insertGrant, insertMember, loginCookie, type TestApp } from "../testing.ts";
@@ -165,10 +165,15 @@ describe("부여 규칙: 확인하고 부여", () => {
 });
 
 describe("부여 규칙: 자동으로 부여", () => {
-  it("자동으로 바꾸면 오늘까지 것을 바로 부여하고, 확인하면 목록에서 빠짐", async () => {
+  it("자동으로 바꾸면 오늘까지 것을 바로 부여하고, 확인하면 알림에서 빠짐", async () => {
     const s = await setup();
     await s.addEmployee("2026-03-05"); // 10-05, 11-05
     await s.addType();
+    const notices = async () => {
+      const n = await s.call<MyNotices>("GET", "/notices");
+      return [n.dueGrants, n.unseenGrants];
+    };
+    expect(await notices()).toEqual([1, 0]);
 
     const st = await s.setAuto(true);
     expect(st.auto).toBe(true);
@@ -177,9 +182,11 @@ describe("부여 규칙: 자동으로 부여", () => {
       ["홍길동", "연차", "2026-10-05", 480],
     ]);
     expect((await summaries(s))[0]).toBe("홍길동 연차 부여 (1일, 2026.10.05., 부여 규칙 · 자동)");
+    expect(await notices()).toEqual([0, 1]);
 
     const seen = await s.call<GrantRuleStatus>("POST", "/grant-rules/seen", { grantIds: st.unseen.map((u) => u.grant.id) });
     expect(seen.unseen).toEqual([]);
+    expect(await notices()).toEqual([0, 0]);
     expect(await s.grants()).toHaveLength(1);
   });
 
@@ -219,7 +226,7 @@ describe("부여 규칙: 자동으로 부여", () => {
   });
 });
 
-it("부여 규칙 API 는 관리자만", async () => {
+it("부여 규칙 API 는 관리자만, 일반 계정 알림에는 나오지 않음", async () => {
   const s = await setup();
   const hong = await s.addEmployee("2023-10-10");
   await s.addType();
@@ -233,6 +240,8 @@ it("부여 규칙 API 는 관리자만", async () => {
   ] as const) {
     expect((await s.app.inject({ method, url, headers: { cookie } })).statusCode).toBe(403);
   }
+  const mine = (await s.app.inject({ url: "/api/notices", headers: { cookie } })).json<MyNotices>();
+  expect([mine.dueGrants, mine.unseenGrants]).toEqual([0, 0]);
 });
 
 it("영구 삭제한 직원의 자동 부여는 확인 목록에서 빠짐", async () => {
@@ -244,4 +253,5 @@ it("영구 삭제한 직원의 자동 부여는 확인 목록에서 빠짐", asy
   await s.call("POST", `/employees/${hong}/deactivate`);
   await s.call("POST", `/employees/${hong}/delete`, { confirmName: "홍길동" });
   expect((await s.status()).unseen).toEqual([]);
+  expect((await s.call<MyNotices>("GET", "/notices")).unseenGrants).toBe(0);
 });

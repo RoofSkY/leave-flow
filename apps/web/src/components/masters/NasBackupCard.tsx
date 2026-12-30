@@ -22,6 +22,8 @@ export function NasBackupCard() {
     mutationFn: (dir: string) => api.put<{ nasBackupDir: string | null }>("/api/system/nas-backup-dir", { nasBackupDir: dir }),
     onSuccess: async (r) => {
       setDraft(null);
+      // 폴더를 바꾸면 서버가 지난 백업 오류를 지움
+      void qc.invalidateQueries({ queryKey: qk.notices() });
       await qc.invalidateQueries({ queryKey: qk.system() });
       toast(r.nasBackupDir ? "NAS 백업 폴더를 저장했습니다. 다음 백업부터 NAS에도 복사합니다." : "NAS 백업을 껐습니다.");
     },

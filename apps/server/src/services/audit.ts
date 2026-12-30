@@ -5,6 +5,9 @@ import { execute, type Db } from "../db/index.ts";
 /** 지금 요청을 보낸 계정. API 처리 중에만 있음 (자동 백업·업데이트 등은 없음) */
 export const auditActor = new AsyncLocalStorage<{ memberId: number; loginId: string } | null>();
 
+/** 지금 요청을 보낸 계정 번호 (API 처리 중이 아니면 null) */
+export const currentMemberId = (): number | null => auditActor.getStore()?.memberId ?? null;
+
 interface AuditInput {
   entity: AuditEntity;
   entityId?: number | null;

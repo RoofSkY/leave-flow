@@ -94,7 +94,7 @@ export function useSaveFilter(screen: FilterScreen, value: object): void {
  * 주소(?dept=&emp=…)에 둔 필터 (휴가원 목록·잔여 현황·시간외근무·직원). keys 는 기억할 주소 값 (기간 from·to 등은 빼고).
  * 기억할 값이 주소에 하나도 없이 들어오면(메뉴로 들어옴, 이 화면에서 메뉴를 다시 누름) 기억한 값을 주소에 넣음.
  * 화면에서 필터를 바꾸면(주소를 replace 로 바꿈) 저장. 들어올 때의 값은 저장하지 않음.
- * restore = false 면 넣지 않음 (다른 화면에서 신청서 하나를 찾아 들어올 때 등)
+ * restore = false 면 넣지도 저장하지도 않음 (다른 화면·알림에서 신청서 하나를 찾아 들어올 때 등)
  */
 export function useRememberedParams(
   screen: FilterScreen,
@@ -135,6 +135,6 @@ export function useRememberedParams(
         return;
       }
     }
-    if (!first) save(pairs);
+    if (!first && restore) save(pairs);
   }, [json]);
 }

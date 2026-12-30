@@ -156,6 +156,14 @@ interface TypeTotals {
   nextExpiry?: BalanceRow["nextExpiry"];
 }
 
+/** 이 날 수 안에 소멸하면 "곧 소멸" (잔여 현황의 강조, 알림) */
+const EXPIRY_SOON_DAYS = 60;
+
+/** 다음 소멸(BalanceRow.nextExpiry)이 곧 다가오는지 */
+export function expiresSoon(next: BalanceRow["nextExpiry"], today: string): boolean {
+  return next !== null && next.date <= addDays(today, EXPIRY_SOON_DAYS);
+}
+
 /** BalanceRow.nextExpiry: 연도별·정한 날짜 소멸은 기간 끝의 잔여, 부여 후 기간 소멸은 계산한 부여분. 오늘보다 앞이면 null */
 function nextExpiryOf(
   mode: BalanceMode,

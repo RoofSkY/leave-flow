@@ -8,6 +8,7 @@ import {
   daysHoursToMinutes,
   formatHoursMinutes,
   leaveTypeAppliesTo,
+  needsPrint,
   needsReprint,
   quickRangeTimes,
   selectableLeaveTimes,
@@ -237,15 +238,36 @@ describe("leaveTypeAppliesTo (적용 대상)", () => {
 });
 
 describe("needsReprint (출력 후 수정됨)", () => {
-  const printed = { status: "active" as const, lastPrintedAt: "2026-10-01 10:00:00" };
+  const printed = { status: "active" as const, lastPrintedAt: "2026-10-01 10:00:00", noticeClearedAt: null };
+  const cleared = { ...printed, noticeClearedAt: "2026-10-03 10:00:00" };
   it.each([
     { desc: "출력 뒤 수정", r: { ...printed, updatedAt: "2026-10-01 10:00:01" }, expected: true },
     { desc: "수정 뒤 출력", r: { ...printed, updatedAt: "2026-10-01 09:59:59" }, expected: false },
     { desc: "같은 때", r: { ...printed, updatedAt: "2026-10-01 10:00:00" }, expected: false },
     { desc: "출력 안 함", r: { ...printed, lastPrintedAt: null, updatedAt: "2026-10-02 09:00:00" }, expected: false },
     { desc: "취소됨", r: { ...printed, status: "cancelled" as const, updatedAt: "2026-10-02 09:00:00" }, expected: false },
+    { desc: "수정 뒤 알림 삭제", r: { ...cleared, updatedAt: "2026-10-02 09:00:00" }, expected: false },
+    { desc: "알림 삭제 뒤 또 수정", r: { ...cleared, updatedAt: "2026-10-03 10:00:01" }, expected: true },
   ])("$desc", ({ r, expected }) => {
     expect(needsReprint(r)).toBe(expected);
+  });
+});
+
+describe("needsPrint (출력 안 함 알림)", () => {
+  const unprinted = {
+    status: "active" as const,
+    lastPrintedAt: null,
+    noticeClearedAt: null,
+    updatedAt: "2026-10-01 10:00:00",
+  };
+  it.each([
+    { desc: "출력 안 함", r: unprinted, expected: true },
+    { desc: "출력함", r: { ...unprinted, lastPrintedAt: "2026-10-01 11:00:00" }, expected: false },
+    { desc: "취소됨", r: { ...unprinted, status: "cancelled" as const }, expected: false },
+    { desc: "알림 삭제", r: { ...unprinted, noticeClearedAt: "2026-10-01 10:00:00" }, expected: false },
+    { desc: "알림 삭제 뒤 수정", r: { ...unprinted, noticeClearedAt: "2026-10-01 09:59:59" }, expected: true },
+  ])("$desc", ({ r, expected }) => {
+    expect(needsPrint(r)).toBe(expected);
   });
 });
 

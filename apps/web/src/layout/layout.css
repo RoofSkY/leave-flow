@@ -85,7 +85,7 @@
   gap: 2px;
 }
 
-/* 상단 오른쪽: 이름 · 비밀번호 변경 · 로그아웃 */
+/* 상단 오른쪽: 알림 · 이름 · 계정 설정 · 로그아웃 */
 .topbar-user {
   display: flex;
   align-items: center;
@@ -94,7 +94,7 @@
   white-space: nowrap;
 }
 .topbar-name {
-  margin-right: var(--space-2);
+  margin: 0 var(--space-2);
   font-size: 14px;
   font-weight: 600;
 }
@@ -148,6 +148,16 @@
 .admin-content {
   flex: 1;
   min-width: 0;
+}
+
+/* 휴대폰, 메뉴가 한 줄인 태블릿 폭: 알림·이름·계정 설정·로그아웃까지 들어가게 제목은 그림만 */
+@media (max-width: 480px), (min-width: 721px) and (max-width: 860px) {
+  .brand {
+    margin-right: 0;
+  }
+  .brand-name {
+    display: none;
+  }
 }
 
 @media (max-width: 720px) {

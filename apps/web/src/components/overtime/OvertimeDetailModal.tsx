@@ -1,4 +1,4 @@
-import { isDateString, needsReprint, type OvertimeRequest } from "@leave-flow/shared";
+import { isDateString, needsPrint, needsReprint, type OvertimeRequest } from "@leave-flow/shared";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { DocHistory } from "../admin-reports/DocHistory.tsx";
@@ -47,6 +47,7 @@ export function OvertimeDetailModal({
   onEdit,
   onCancel,
   onRestore,
+  onClearNotice,
   onSaveSubmittedOn,
 }: {
   request: OvertimeRequest;
@@ -55,6 +56,8 @@ export function OvertimeDetailModal({
   onEdit: () => void;
   onCancel: () => void;
   onRestore: () => void;
+  /** 출력 안 함·출력한 뒤 바뀜 알림 삭제 */
+  onClearNotice: () => void;
   /** 제출일 저장. 저장했으면 true */
   onSaveSubmittedOn: (date: string) => Promise<boolean>;
 }) {
@@ -136,7 +139,7 @@ export function OvertimeDetailModal({
                 ) : submittedOn === null ? (
                   <span className="row">
                     {formatDateKo(r.submittedOn, true)}
-                    <Button size="sm" variant="ghost" onClick={() => setSubmittedOn(r.submittedOn)} disabled={busy}>
+                    <Button size="sm" onClick={() => setSubmittedOn(r.submittedOn)} disabled={busy}>
                       수정
                     </Button>
                   </span>
@@ -153,7 +156,7 @@ export function OvertimeDetailModal({
                     >
                       저장
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setSubmittedOn(null)} disabled={busy}>
+                    <Button size="sm" onClick={() => setSubmittedOn(null)} disabled={busy}>
                       취소
                     </Button>
                   </span>
@@ -162,13 +165,13 @@ export function OvertimeDetailModal({
             </>
           )}
           <dt>최근 출력</dt>
-          <dd>
+          <dd className="row wrap">
             {r.lastPrintedAt ? formatTimestamp(r.lastPrintedAt) : <span className="faint">출력 안 함</span>}
-            {needsReprint(r) && (
-              <>
-                {" "}
-                <OvertimeReprintBadge />
-              </>
+            {needsReprint(r) && <OvertimeReprintBadge />}
+            {(needsPrint(r) || needsReprint(r)) && (
+              <Button size="sm" onClick={onClearNotice} disabled={busy}>
+                알림 삭제
+              </Button>
             )}
           </dd>
           {r.cancelledAt && (

@@ -49,6 +49,8 @@ const RULES: Record<string, Access> = {
   "GET /employees": "member",
   "GET /holidays": "member",
   "GET /leave-types": "member",
+  // 본인 알림
+  "GET /notices": "member",
   "GET /settings": "member",
   "GET /usage": "member",
   // 일반 계정은 문서 하나의 기록(휴가원·시간외근무 상세 창)만: 라우트에서 검사
@@ -65,6 +67,8 @@ const RULES: Record<string, Access> = {
   "POST /leave-requests/:id/cancel": "member",
   "POST /leave-requests/:id/restore": "member",
   "POST /leave-requests/:id/print": "member",
+  "POST /leave-requests/:id/clear-notice": "member",
+  "POST /leave-requests/clear-unprinted": "member",
   "POST /leave-requests/:id/delete": "admin",
 
   // 시간외근무 신청서: 모두
@@ -76,6 +80,11 @@ const RULES: Record<string, Access> = {
   "POST /overtime/:id/cancel": "member",
   "POST /overtime/:id/restore": "member",
   "POST /overtime/:id/print": "member",
+  "POST /overtime/:id/clear-notice": "member",
+  "POST /overtime/clear-unprinted": "member",
+
+  // 모든 직원의 알림: 관리자
+  "GET /notices/all": "admin",
 
   // 관리 화면: 관리자
   "GET /approval-roles": "admin",

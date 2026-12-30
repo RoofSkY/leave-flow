@@ -730,6 +730,54 @@ describe("휴가원 수정", () => {
     expect(needsReprint(edited)).toBe(true);
     expect(edited.printChanged).toBe(false);
   });
+
+  it("알림 삭제: 수정됨·휴가현황 바뀜이 풀리고 출력·수정 일시는 그대로, 이력에 남고 그 뒤에 또 바뀌면 다시 알림", async () => {
+    const s = await setup();
+    const first = (await s.createOk([{ leaveTypeId: s.annual, startAt: "2026-10-26T10:00", endAt: "2026-10-26T19:00" }]))
+      .request;
+    const item = { leaveTypeId: s.annual, startAt: "2026-10-28T10:00", endAt: "2026-10-28T19:00" };
+    const { id } = (await s.createOk([item])).request;
+    const get = async () => (await s.app.inject({ url: `/api/leave-requests/${id}` })).json<LeaveRequest>();
+    const clear = (baseUpdatedAt: string) =>
+      s.app.inject({ method: "POST", url: `/api/leave-requests/${id}/clear-notice`, payload: { baseUpdatedAt } });
+    await s.app.inject({ method: "POST", url: `/api/leave-requests/${id}/print` });
+
+    // 알림이 없으면 아무것도 바꾸지 않음
+    expect((await clear((await get()).updatedAt)).json<LeaveRequest>().noticeClearedAt).toBeNull();
+    expect(s.audits("clear_notice")).toHaveLength(0);
+
+    // 수정됨
+    s.setToday("2026-10-20");
+    expect((await s.put(id, s.body([item], { reason: "바꾼 사유" }))).statusCode).toBe(200);
+    const edited = await get();
+    expect(needsReprint(edited)).toBe(true);
+    expect((await clear("2020-01-01 00:00:00")).statusCode).toBe(409); // 그 사이 다른 사람이 고침
+    expect((await s.app.inject({ method: "POST", url: `/api/leave-requests/${id}/clear-notice` })).statusCode).toBe(400);
+    s.setToday("2026-10-21");
+    const cleared = (await clear(edited.updatedAt)).json<LeaveRequest>();
+    expect(needsReprint(cleared)).toBe(false);
+    expect(cleared).toMatchObject({
+      printChanged: false,
+      lastPrintedAt: edited.lastPrintedAt,
+      updatedAt: edited.updatedAt,
+    });
+    expect(s.audits("clear_notice")).toHaveLength(1);
+
+    // 휴가현황 바뀜: 먼저 낸 휴가원 취소
+    await s.app.inject({ method: "POST", url: `/api/leave-requests/${first.id}/cancel` });
+    const changed = await get();
+    expect(changed.printChanged).toBe(true);
+    expect((await clear(changed.updatedAt)).json<LeaveRequest>().printChanged).toBe(false);
+    expect((await get()).printChanged).toBe(false);
+    expect(s.audits("clear_notice")).toHaveLength(2);
+
+    // 또 바뀌면 다시 알림
+    await s.app.inject({ method: "POST", url: `/api/leave-requests/${first.id}/restore` });
+    expect((await get()).printChanged).toBe(true);
+    s.setToday("2026-10-22");
+    expect((await s.put(id, s.body([item], { reason: "또 바꾼 사유" }))).statusCode).toBe(200);
+    expect(needsReprint(await get())).toBe(true);
+  });
 });
 
 describe("휴가원 취소·복구", () => {

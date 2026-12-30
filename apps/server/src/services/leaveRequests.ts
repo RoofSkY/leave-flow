@@ -394,23 +394,43 @@ export function printFigures(data: LeaveFormData): string {
   });
 }
 
-/** 출력한 양식의 숫자 저장 (leave_requests.print_snapshot) */
-export function savePrintFigures(db: Db, data: LeaveFormData): void {
-  execute(db, "UPDATE leave_requests SET print_snapshot = ? WHERE id = ?", [printFigures(data), data.request.id]);
+/** 출력한 양식의 숫자 저장 (leave_requests.print_snapshot). memberId = 그 계정이 알림을 삭제할 때의 숫자로 따로 저장 */
+export function savePrintFigures(db: Db, data: LeaveFormData, memberId: number | null = null): void {
+  const figures = printFigures(data);
+  if (memberId === null) {
+    execute(db, "UPDATE leave_requests SET print_snapshot = ? WHERE id = ?", [figures, data.request.id]);
+  } else {
+    execute(db, "UPDATE leave_notice_clears SET print_snapshot = ? WHERE request_id = ? AND member_id = ?", [
+      figures,
+      data.request.id,
+      memberId,
+    ]);
+  }
 }
 
 /**
  * 출력한 뒤 양식의 숫자가 바뀌었는지: 출력할 때 저장한 숫자와 지금 계산이 다름.
  * 출력 뒤 이 휴가원을 수정·복구했으면(needsReprint) 그쪽으로 알리므로 false. 숫자를 저장하지 않은 휴가원도 false
  * (휴가현황 표는 제출일 기준이라 오늘 날짜와 무관)
+ * @param recordsOf 그 직원의 잔여 계산 재료 (여러 휴가원을 볼 때 직원마다 한 번만 읽게)
  */
-export function printChangedOf(db: Db, request: LeaveRequest, snapshot: string | null): boolean {
+export function printChangedOf(
+  db: Db,
+  request: LeaveRequest,
+  snapshot: string | null,
+  recordsOf?: (employeeId: number) => BalanceRecords,
+): boolean {
   if (snapshot === null || request.status !== "active" || needsReprint(request)) return false;
-  return printFigures(buildPrintData(db, request, localToday())) !== snapshot;
+  return printFigures(buildPrintData(db, request, localToday(), recordsOf?.(request.employeeId))) !== snapshot;
 }
 
-/** 출력 데이터 (휴가현황 표·체크박스) */
-export function buildPrintData(db: Db, request: LeaveRequest, today: string): LeaveFormData {
+/** 출력 데이터 (휴가현황 표·체크박스). rec = 이미 읽어 둔 그 직원의 잔여 계산 재료 (비활성 종류 포함) */
+export function buildPrintData(
+  db: Db,
+  request: LeaveRequest,
+  today: string,
+  rec: BalanceRecords = loadBalanceRecords(db, request.employeeId, true),
+): LeaveFormData {
   // 잔여 기준일 = 제출일
   const date = request.appliedOn;
   const year = yearOf(date);
@@ -419,8 +439,7 @@ export function buildPrintData(db: Db, request: LeaveRequest, today: string): Le
   // 영구 삭제된 직원도 부여·기존 잔여는 숨겨 보관하므로 휴가현황을 그대로 계산
   // 사용 = 이 휴가원까지 낸 휴가원 (휴가 날짜와 무관, 뒤에 낸 휴가원은 넣지 않음), 금회 = 그중 이 휴가원 몫
   const balances = new Map(
-    getEmployeeBalances(db, request.employeeId, year, {
-      includeInactiveTypes: true,
+    balancesFromRecords(rec, year, {
       submittedUpTo: order,
       currentRequestId: request.id,
       date,

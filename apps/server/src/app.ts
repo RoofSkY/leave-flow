@@ -18,6 +18,7 @@ import { registerHolidayRoutes } from "./routes/holidays.ts";
 import { registerLeaveRequestRoutes } from "./routes/leaveRequests.ts";
 import { registerLeaveTypeRoutes } from "./routes/leaveTypes.ts";
 import { registerMemberRoutes } from "./routes/members.ts";
+import { registerNoticeRoutes } from "./routes/notices.ts";
 import { registerOpeningBalanceRoutes } from "./routes/openingBalances.ts";
 import { registerOvertimeRoutes } from "./routes/overtime.ts";
 import { registerSettingsRoutes } from "./routes/settings.ts";
@@ -178,6 +179,7 @@ export async function buildApp(ctx: AppContext, opts: BuildAppOptions): Promise<
       registerOvertimeRoutes(api, ctx);
       registerHolidayRoutes(api, ctx);
       registerUsageRoutes(api, ctx);
+      registerNoticeRoutes(api, ctx);
       registerAuditLogRoutes(api, ctx);
       registerSystemRoutes(api, ctx, opts.requestExit);
     },

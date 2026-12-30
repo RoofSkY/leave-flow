@@ -179,6 +179,25 @@ export function UserIcon({ size = 20 }: { size?: number }) {
   );
 }
 
+/** 알림 (종) */
+export function BellIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M2.8 11.5h10.4c-1-1-1.4-2-1.4-4.5a3.8 3.8 0 0 0-7.6 0c0 2.5-.4 3.5-1.4 4.5zM6.6 13.8a1.6 1.6 0 0 0 2.8 0" />
+    </svg>
+  );
+}
+
 /** 자물쇠 (새 비밀번호 화면) */
 export function LockIcon({ size = 20 }: { size?: number }) {
   return (

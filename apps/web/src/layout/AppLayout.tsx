@@ -1,6 +1,7 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Link, NavLink, Outlet } from "react-router";
 import { AccountModal } from "../components/auth/AuthPages.tsx";
+import { NoticeButton, NoticePanel } from "../components/notices/NoticePanel.tsx";
 import { Button, EmptyState } from "../components/ui/index.tsx";
 import { useLogout, useMe } from "../lib/auth.tsx";
 import { useScrollReveal } from "../lib/reveal.ts";
@@ -10,14 +11,16 @@ export function AppLayout() {
   const me = useMe();
   const logout = useLogout();
   const [editingAccount, setEditingAccount] = useState(false);
+  const [noticesOpen, setNoticesOpen] = useState(false);
+  const closeNotices = useCallback(() => setNoticesOpen(false), []);
   const mainRef = useRef<HTMLElement>(null);
   useScrollReveal(mainRef);
   return (
     <div className="app">
       <header className="topbar">
-        <Link to="/calendar" className="brand">
+        <Link to="/calendar" className="brand" aria-label="휴가원 관리">
           <span className="brand-mark" aria-hidden />
-          휴가원 관리
+          <span className="brand-name">휴가원 관리</span>
         </Link>
         <nav className="topbar-nav">
           <NavLink to="/calendar" className="nav-link">
@@ -39,6 +42,7 @@ export function AppLayout() {
           )}
         </nav>
         <div className="topbar-user">
+          <NoticeButton open={noticesOpen} onToggle={() => setNoticesOpen((v) => !v)} />
           <span className="topbar-name">{me.name}</span>
           <Button variant="ghost" size="sm" onClick={() => setEditingAccount(true)}>
             계정 설정
@@ -48,6 +52,7 @@ export function AppLayout() {
           </Button>
         </div>
       </header>
+      {noticesOpen && <NoticePanel onClose={closeNotices} />}
       {editingAccount && <AccountModal onClose={() => setEditingAccount(false)} />}
       <main className="app-main" ref={mainRef}>
         <Outlet />

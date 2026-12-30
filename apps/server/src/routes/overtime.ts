@@ -1,11 +1,14 @@
 import type { DocStatus, OvertimeKind } from "@leave-flow/shared";
 import type { FastifyInstance } from "fastify";
 import type { AppContext } from "../context.ts";
+import { meOf } from "../lib/access.ts";
 import { badRequest } from "../lib/errors.ts";
 import { clientIp, dateQuery, parseId, queryInt, queryStr } from "../lib/http.ts";
 import {
   cancelOvertime,
   changeOvertimeSubmittedOn,
+  clearOvertimeNotice,
+  clearUnprintedOvertime,
   createOvertime,
   findOvertime,
   listOvertime,
@@ -57,4 +60,12 @@ export function registerOvertimeRoutes(app: FastifyInstance, ctx: AppContext): v
 
   // 출력 기록 (일반은 고른 제출일도 기록)
   app.post("/overtime/:id/print", async (req) => printOvertime(ctx, clientIp(req), parseId(req.params), req.body));
+
+  // 알림 삭제 (출력한 뒤 바뀜 = 결재받은 종이를 고친 뒤, 출력 안 함 = 출력할 필요가 없는 신청서)
+  app.post("/overtime/:id/clear-notice", async (req) =>
+    clearOvertimeNotice(ctx, clientIp(req), meOf(req).id, parseId(req.params), req.body),
+  );
+
+  // '출력 안 함' 알림 한 번에 삭제 (알림 목록)
+  app.post("/overtime/clear-unprinted", async (req) => clearUnprintedOvertime(ctx, clientIp(req), meOf(req).id, req.body));
 }

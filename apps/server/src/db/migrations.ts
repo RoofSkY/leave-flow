@@ -517,6 +517,15 @@ FROM (VALUES ('담당', 1, 1, 1), ('팀장', 0, 1, 2), ('센터장', 1, 1, 3), (
 `,
   },
   {
+    version: 17,
+    name: "print_notice_cleared",
+    sql: `
+-- 알림을 삭제한 일시: 출력한 뒤 바뀜(결재받은 종이를 고친 뒤 다시 출력하지 않고 지움), 출력 안 함(출력할 필요가 없는 문서)
+ALTER TABLE leave_requests ADD COLUMN notice_cleared_at TEXT;
+ALTER TABLE overtime_requests ADD COLUMN notice_cleared_at TEXT;
+`,
+  },
+  {
     version: 18,
     name: "grant_rules",
     sql: `
@@ -537,6 +546,62 @@ CREATE TABLE rule_grants (
   PRIMARY KEY (employee_id, leave_type_id, rule_key)
 );
 CREATE INDEX rule_grants_grant ON rule_grants (grant_id);
+`,
+  },
+  {
+    version: 19,
+    name: "admin_notice_clears",
+    sql: `
+-- 관리자가 삭제한 알림: 그 계정에서만 사라지고 다른 사람의 알림은 그대로 둠.
+-- (일반 계정이 삭제한 것은 문서의 notice_cleared_at → 모두에게서 사라짐)
+CREATE TABLE leave_notice_clears (
+  member_id      INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  request_id     INTEGER NOT NULL REFERENCES leave_requests(id) ON DELETE CASCADE,
+  cleared_at     TEXT    NOT NULL,
+  print_snapshot TEXT,                                             -- 삭제할 때 양식의 숫자 (출력하지 않은 휴가원은 NULL)
+  PRIMARY KEY (member_id, request_id)
+);
+CREATE INDEX leave_notice_clears_request ON leave_notice_clears (request_id);
+CREATE TABLE overtime_notice_clears (
+  member_id  INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  request_id INTEGER NOT NULL REFERENCES overtime_requests(id) ON DELETE CASCADE,
+  cleared_at TEXT    NOT NULL,
+  PRIMARY KEY (member_id, request_id)
+);
+CREATE INDEX overtime_notice_clears_request ON overtime_notice_clears (request_id);
+-- 관리자가 이미 삭제해 모두에게서 사라진 알림은 그 관리자에게서만 사라진 것으로 옮김 (누가 지웠는지는 변경 이력에서)
+INSERT INTO leave_notice_clears (member_id, request_id, cleared_at, print_snapshot)
+SELECT DISTINCT m.id, r.id, r.notice_cleared_at, r.print_snapshot
+  FROM leave_requests r
+  JOIN audit_logs a ON a.entity = 'leave_request' AND a.entity_id = r.id AND a.action = 'clear_notice' AND a.at = r.notice_cleared_at
+  JOIN members m ON m.id = a.member_id AND m.is_admin = 1;
+UPDATE leave_requests SET notice_cleared_at = NULL WHERE id IN (SELECT request_id FROM leave_notice_clears);
+INSERT INTO overtime_notice_clears (member_id, request_id, cleared_at)
+SELECT DISTINCT m.id, r.id, r.notice_cleared_at
+  FROM overtime_requests r
+  JOIN audit_logs a ON a.entity = 'overtime_request' AND a.entity_id = r.id AND a.action = 'clear_notice' AND a.at = r.notice_cleared_at
+  JOIN members m ON m.id = a.member_id AND m.is_admin = 1;
+UPDATE overtime_requests SET notice_cleared_at = NULL WHERE id IN (SELECT request_id FROM overtime_notice_clears);
+`,
+  },
+  {
+    version: 20,
+    name: "notice_clears_by_member",
+    sql: `
+-- 알림은 누가 삭제하든 그 계정에서만 사라짐: 문서에 적던 삭제일시(모두에게서 사라짐)를 없앰.
+-- 남아 있던 것은 삭제한 계정의 기록으로 옮김 (누가 지웠는지는 변경 이력에서. 계정이 없으면 다시 알림)
+INSERT OR REPLACE INTO leave_notice_clears (member_id, request_id, cleared_at, print_snapshot)
+SELECT DISTINCT m.id, r.id, r.notice_cleared_at, r.print_snapshot
+  FROM leave_requests r
+  JOIN audit_logs a ON a.entity = 'leave_request' AND a.entity_id = r.id AND a.action = 'clear_notice' AND a.at = r.notice_cleared_at
+  JOIN members m ON m.id = a.member_id;
+INSERT OR REPLACE INTO overtime_notice_clears (member_id, request_id, cleared_at)
+SELECT DISTINCT m.id, r.id, r.notice_cleared_at
+  FROM overtime_requests r
+  JOIN audit_logs a ON a.entity = 'overtime_request' AND a.entity_id = r.id AND a.action = 'clear_notice' AND a.at = r.notice_cleared_at
+  JOIN members m ON m.id = a.member_id;
+ALTER TABLE leave_requests DROP COLUMN notice_cleared_at;
+ALTER TABLE overtime_requests DROP COLUMN notice_cleared_at;
 `,
   },
 ];

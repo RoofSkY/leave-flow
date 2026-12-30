@@ -342,7 +342,12 @@ export interface LeaveRequest {
   cancelledAt: string | null;
   lastPrintedAt: string | null;
   /**
-   * 출력한 뒤 양식의 숫자(항목 사용 시간·휴가현황 표)가 바뀜: 출력할 때 저장한 숫자와 지금 계산이 다름.
+   * 보는 계정이 출력 안 함·출력한 뒤 바뀜 알림을 마지막으로 삭제한 일시. 그 뒤에 또 바뀌면 다시 알림.
+   * 다른 사람이 삭제한 것은 들어 있지 않음 (printChanged 도 보는 계정 기준)
+   */
+  noticeClearedAt: string | null;
+  /**
+   * 출력한 뒤 양식의 숫자(항목 사용 시간·휴가현황 표)가 바뀜: 출력하거나 알림을 삭제할 때 저장한 숫자와 지금 계산이 다름.
    * 먼저 낸 휴가원의 수정·취소, 부여·기존 잔여, 공휴일·휴무일, 계산 규칙 변경 등. 출력 뒤 이 휴가원을 수정·복구했으면 false (needsReprint)
    */
   printChanged: boolean;
@@ -509,6 +514,8 @@ export interface OvertimeRequest {
   status: DocStatus;
   cancelledAt: string | null;
   lastPrintedAt: string | null;
+  /** 보는 계정이 출력 안 함·출력한 뒤 바뀜 알림을 마지막으로 삭제한 일시 (휴가원과 같음) */
+  noticeClearedAt: string | null;
   createdAt: string;
   updatedAt: string;
   targets: OvertimeTarget[];
@@ -581,6 +588,7 @@ export type AuditAction =
   | "deactivate"
   | "delete"
   | "print"
+  | "clear_notice"
   | "skip_grant"
   | "accrue"
   | "recalculate"
@@ -607,6 +615,25 @@ export interface AuditLog {
 export interface AuditLogPage {
   rows: AuditLog[];
   total: number;
+}
+
+/** 확인할 일 알림: 본인(GET /api/notices) 또는 모든 활성 직원(GET /api/notices/all, 관리자) */
+export interface Notices {
+  /** 출력한 뒤 바뀐(수정됨·휴가현황 바뀜) 휴가원 먼저, 그다음 출력 안 한 휴가원 (각각 휴가 시작이 최근인 것부터) */
+  leaveRequests: LeaveRequest[];
+  /** 대상자로 든 시간외근무 신청서: 출력 뒤 수정됨 먼저, 그다음 출력 안 함(미제출 포함) */
+  overtime: OvertimeRequest[];
+  /** 잔여가 부족한 휴가 종류 먼저, 그다음 곧(60일 안) 소멸하는 종류 */
+  balances: { employee: Employee; row: BalanceRow }[];
+}
+
+/** 본인 알림. 관리자는 마지막 백업 오류와 부여 규칙의 할 일도 (관리자가 아니거나 없으면 null·0) */
+export interface MyNotices extends Notices {
+  backupError: string | null;
+  /** 부여일이 되었는데 아직 부여하지 않은 규칙 부여 수 */
+  dueGrants: number;
+  /** 자동으로 부여했고 아직 확인하지 않은 수 */
+  unseenGrants: number;
 }
 
 export interface UsageReport {

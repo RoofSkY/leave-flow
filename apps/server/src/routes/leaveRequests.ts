@@ -1,6 +1,7 @@
 import type { SQLInputValue } from "node:sqlite";
 import {
   addDays,
+  clearUnprintedInput,
   dayMinutesOf,
   editBaseInput,
   formatDotDate,
@@ -8,15 +9,17 @@ import {
   leaveAppliedOnInput,
   leavePreviewInput,
   leaveRequestInput,
+  needsPrint,
+  needsReprint,
   type LeavePrintData,
   type LeaveRequest,
   type LeaveSaveResult,
   type Warning,
 } from "@leave-flow/shared";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { AppContext } from "../context.ts";
 import { execute, queryAll, transaction } from "../db/index.ts";
-import { assertOwnLeave } from "../lib/access.ts";
+import { assertOwnLeave, meOf } from "../lib/access.ts";
 import { badRequest, conflict, notFound } from "../lib/errors.ts";
 import { clientIp, dateQuery, parseId, parseInput, queryInt, queryStr } from "../lib/http.ts";
 import { writeAudit } from "../services/audit.ts";
@@ -36,7 +39,7 @@ import {
   warningItemsOf,
 } from "../services/leaveRequests.ts";
 import { byDateJson, itemUsage } from "../services/leaveUsage.ts";
-import { recordPrint } from "../services/print.ts";
+import { recordNoticeCleared, recordPrint } from "../services/print.ts";
 import { deleteLeaveRequest } from "../services/purge.ts";
 import { getEmployee, getLeaveRequest, getLeaveRequests } from "../services/queries.ts";
 import { getFooterImage } from "../services/settings.ts";
@@ -54,6 +57,22 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
     if (r.employeeDeleted) {
       throw conflict("영구 삭제된 직원의 휴가원은 수정·취소·복구할 수 없습니다. (보기·출력과 제출일 수정만 가능)");
     }
+  };
+  /** 알림을 삭제한 일시와 이력 (트랜잭션 안에서). 삭제한 계정에서만 사라짐 */
+  const saveNoticeCleared = (req: FastifyRequest, r: LeaveRequest, notice: string, now: string) => {
+    recordNoticeCleared(db, "leave", r.id, now, meOf(req).id);
+    writeAudit(
+      db,
+      clientIp(req),
+      {
+        entity: "leave_request",
+        entityId: r.id,
+        employeeId: r.employeeId,
+        action: "clear_notice",
+        summary: describeRequest(r, `'${notice}' 알림 삭제`),
+      },
+      now,
+    );
   };
   const findEmployee = (id: number) => {
     const e = getEmployee(db, id);
@@ -449,5 +468,44 @@ export function registerLeaveRequestRoutes(app: FastifyInstance, ctx: AppContext
       );
       return printData(getLeaveRequest(db, r.id)!);
     });
+  });
+
+  // 알림 삭제. 출력한 뒤 바뀜(결재받은 종이를 고친 뒤)은 지금 숫자를 종이의 숫자로 저장해, 그 뒤에 또 바뀌면 다시 알림.
+  // 출력 안 함(출력할 필요가 없는 휴가원)은 견줄 종이가 없으므로 삭제한 일시만 남김.
+  // 영구 삭제된 직원의 휴가원도 제출일을 고치면 알림이 생기므로 삭제할 수 있음
+  app.post("/leave-requests/:id/clear-notice", async (req): Promise<LeaveRequest> => {
+    const before = findRequest(req.params);
+    assertOwnLeave(req, before.employeeId);
+    const { baseUpdatedAt } = parseInput(editBaseInput, req.body);
+    if (baseUpdatedAt !== before.updatedAt) {
+      throw conflict("다른 사람이 이 휴가원을 먼저 수정했습니다. 창을 닫고 다시 열어 바뀐 내용을 확인하세요.");
+    }
+    const notice = needsPrint(before)
+      ? "출력 안 함"
+      : needsReprint(before)
+        ? "출력 후 수정됨"
+        : before.printChanged
+          ? "출력 후 휴가현황 바뀜"
+          : null;
+    if (notice === null) return before;
+    return transaction(db, () => {
+      const now = ctx.now();
+      saveNoticeCleared(req, before, notice, now);
+      if (before.lastPrintedAt !== null) savePrintFigures(db, buildPrintData(db, before, ctx.today()), meOf(req).id);
+      return getLeaveRequest(db, before.id)!;
+    });
+  });
+
+  // '출력 안 함' 알림 한 번에 삭제 (알림 목록). 그사이 출력·수정·취소한 휴가원은 건너뜀
+  app.post("/leave-requests/clear-unprinted", async (req): Promise<{ cleared: number }> => {
+    const seen = new Map(parseInput(clearUnprintedInput, req.body).docs.map((d) => [d.id, d.baseUpdatedAt]));
+    const requests = getLeaveRequests(db, [...seen.keys()]);
+    for (const r of requests) assertOwnLeave(req, r.employeeId);
+    const targets = requests.filter((r) => needsPrint(r) && r.updatedAt === seen.get(r.id));
+    transaction(db, () => {
+      const now = ctx.now();
+      for (const r of targets) saveNoticeCleared(req, r, "출력 안 함", now);
+    });
+    return { cleared: targets.length };
   });
 }

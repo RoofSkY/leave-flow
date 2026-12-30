@@ -9,6 +9,8 @@ import type {
   GrantRuleStatus,
   Holiday,
   LeaveType,
+  MyNotices,
+  Notices,
   Settings,
 } from "@leave-flow/shared";
 import { api, qs } from "./api.ts";
@@ -40,6 +42,8 @@ export const qk = {
   absences: (date: string) => ["absences", date] as const,
   overtimeList: (params: object = {}) => ["overtime", params] as const,
   overtime: (id: number) => ["overtime", "detail", id] as const,
+  /** 알림 (무효화는 ["notices"] 로 본인·전체 함께) */
+  notices: (all = false) => ["notices", { all }] as const,
   usage: (year: number) => ["usage", year] as const,
   auditLogs: (params: object = {}) => ["audit-logs", params] as const,
   system: () => ["system"] as const,
@@ -109,6 +113,16 @@ export function useGrantRules() {
   return useQuery({ queryKey: qk.grantRules(), queryFn: () => api.get<GrantRuleStatus>("/api/grant-rules") });
 }
 
+/** 본인 알림 (상단 메뉴의 건수) */
+export function useMyNotices() {
+  return useQuery({ queryKey: qk.notices(), queryFn: () => api.get<MyNotices>("/api/notices") });
+}
+
+/** 모든 직원의 알림 (관리자가 볼 때만) */
+export function useAllNotices(enabled: boolean) {
+  return useQuery({ queryKey: qk.notices(true), queryFn: () => api.get<Notices>("/api/notices/all"), enabled });
+}
+
 /**
  * 휴가·부여·잔여에 영향을 주는 변경 뒤 호출 (휴가원 저장·취소, 부여 변경, 시간외근무 적립, 공휴일 변경 등).
  * 관련된 화면 데이터를 모두 새로 불러옴.
@@ -119,6 +133,7 @@ export function invalidateLeaveData(qc: QueryClient): Promise<void> {
     "calendar-events",
     "absences",
     "balances",
+    "notices",
     "usage",
     "audit-logs",
     "grants",

@@ -1,0 +1,166 @@
+/* 상단 메뉴의 [알림] 버튼과 그 아래에 뜨는 목록 */
+
+.nt-button {
+  color: var(--text-muted);
+}
+.nt-button[aria-expanded="true"] {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--text);
+}
+.nt-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--warning);
+  color: var(--text-on-accent);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* 상단 메뉴(z-index 40) 바로 아래, 창(100)보다는 뒤 */
+.nt-panel {
+  position: absolute;
+  top: calc(var(--topbar-height) + var(--space-2));
+  right: var(--space-4);
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 400px;
+  max-width: calc(100% - 2 * var(--space-2));
+  max-height: calc(100% - var(--topbar-height) - 2 * var(--space-2));
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-lg);
+}
+.nt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 34px;
+}
+.nt-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  letter-spacing: var(--tracking-tight);
+}
+.nt-tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-hover);
+}
+.nt-tab {
+  height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.nt-tab:hover {
+  color: var(--text);
+}
+.nt-tab[aria-selected="true"] {
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+/* 할 일 안내의 링크가 글과 같은 색이라 밑줄로 구분 */
+.nt-panel .callout a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 줄 바탕(마우스를 올렸을 때)이 글자보다 조금 넓게 */
+.nt-body {
+  min-height: 0;
+  margin: 0 calc(-1 * var(--space-2));
+  overflow-y: auto;
+}
+.nt-section + .nt-section {
+  margin-top: var(--space-4);
+}
+.nt-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+  padding: 0 var(--space-2);
+}
+.nt-section-title {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.nt-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px var(--space-2);
+  width: 100%;
+  padding: var(--space-2);
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.nt-row:hover {
+  background: var(--bg-subtle);
+  text-decoration: none;
+}
+.nt-row-title {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-row-title .color-dot {
+  margin-right: 6px;
+}
+.nt-badges {
+  display: flex;
+  gap: 4px;
+}
+.nt-sub {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.nt-more {
+  margin: var(--space-1) var(--space-2) 0;
+}
+.nt-hint {
+  margin: var(--space-4) 0 0;
+  padding: 0 var(--space-2);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* 상단 메뉴가 좁으면 종 그림과 건수만 */
+@media (max-width: 860px) {
+  .nt-button-label {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .nt-panel {
+    right: var(--space-2);
+  }
+}

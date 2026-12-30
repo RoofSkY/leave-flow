@@ -368,6 +368,7 @@ describe("권한", () => {
     expect((await s.asHong("GET", `/api/audit-logs?entity=leave_request&entityId=${kimId}`)).statusCode).toBe(200);
     expect((await s.asHong("POST", `/api/leave-requests/${kimId}/print`)).statusCode).toBe(200);
     expect((await s.asHong("POST", `/api/leave-requests/${kimId}/cancel`)).statusCode).toBe(403);
+    expect((await s.asHong("POST", `/api/leave-requests/${kimId}/clear-notice`)).statusCode).toBe(403);
 
     expect((await s.asHong("POST", `/api/leave-requests/${ownId}/print`)).statusCode).toBe(200);
     expect((await s.asHong("POST", `/api/leave-requests/${ownId}/cancel`)).statusCode).toBe(200);

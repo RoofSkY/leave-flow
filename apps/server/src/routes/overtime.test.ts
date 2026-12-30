@@ -1,4 +1,4 @@
-import type { AuditLogPage, BalanceRow, OvertimePrintData, OvertimeRequest } from "@leave-flow/shared";
+import { needsReprint, type AuditLogPage, type BalanceRow, type OvertimePrintData, type OvertimeRequest } from "@leave-flow/shared";
 import { describe, expect, it } from "vitest";
 import { execute, queryAll } from "../db/index.ts";
 import { getEmployeeBalances } from "../services/balances.ts";
@@ -335,6 +335,33 @@ describe("일반 시간외근무", () => {
       soldierBody([{ employeeId: t.agent1, days: 1, month: 10 }], t.special),
     );
     expect((await change(soldier.id, "2026-10-12")).status).toBe(400);
+  });
+
+  it("알림 삭제: 수정됨이 풀리고 이력에 남음, 그 뒤에 또 고치면 다시 알림", async () => {
+    const t = await setup();
+    const { body: created } = await post<OvertimeRequest>(t, "/api/overtime", generalBody([t.hong, t.kim], t.comp));
+    const clear = (baseUpdatedAt: string) =>
+      post<OvertimeRequest>(t, `/api/overtime/${created.id}/clear-notice`, { baseUpdatedAt });
+    const editOn = async (today: string, minutes: number) => {
+      t.setToday(today);
+      return (await put<OvertimeRequest>(t, `/api/overtime/${created.id}`, generalBody([t.hong, t.kim], t.comp, { minutes }))).body;
+    };
+    await post(t, `/api/overtime/${created.id}/print`);
+
+    const edited = await editOn("2026-10-25", 200);
+    expect(needsReprint(edited)).toBe(true);
+    expect((await clear("2020-01-01 00:00:00")).status).toBe(409);
+    const cleared = await clear(edited.updatedAt);
+    expect(cleared.status).toBe(200);
+    expect(needsReprint(cleared.body)).toBe(false);
+    expect(cleared.body).toMatchObject({ lastPrintedAt: edited.lastPrintedAt, updatedAt: edited.updatedAt });
+    expect(audits(t, created.id).at(-1)).toMatchObject({ action: "clear_notice" });
+    // 이미 지웠으면 이력을 더 남기지 않음
+    const count = audits(t, created.id).length;
+    expect((await clear(edited.updatedAt)).status).toBe(200);
+    expect(audits(t, created.id)).toHaveLength(count);
+
+    expect(needsReprint(await editOn("2026-10-26", 210))).toBe(true);
   });
 
   it("수정해도 원래 대상의 성명은 작성 시점 값 유지, 새로 추가한 대상만 지금 이름", async () => {

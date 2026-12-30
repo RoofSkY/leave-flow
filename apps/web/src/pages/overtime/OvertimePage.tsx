@@ -1,4 +1,4 @@
-import { needsReprint, type OvertimeKind, type OvertimeRequest } from "@leave-flow/shared";
+import { needsPrint, needsReprint, type OvertimeKind, type OvertimeRequest } from "@leave-flow/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
@@ -116,14 +116,25 @@ export function OvertimePage() {
     setEditing({ kind, request });
   };
 
-  // 다른 화면(부여 내역·직원별 기록)에서 ?focus=신청서번호 로 오면 그 줄로 스크롤해 잠깐 강조. focus 는 한 번 쓰고 주소에서 지움
+  // 다른 화면(부여 내역·직원별 기록·알림)에서 ?focus=신청서번호 로 오면 그 줄로 스크롤해 잠깐 강조, open 도 있으면(알림) 상세 창까지.
+  // 한 번 쓰고 주소에서 지움
   const focusId = Number(params.get("focus")) || null;
   const [flashId, setFlashId] = useState<number | null>(null);
   useEffect(() => {
     // 캐시에 남은 옛 목록이 아니라 새로 불러온 목록에서 찾음
     if (focusId === null || !list.data || list.isFetching) return;
-    setParam("focus", null);
-    if (!list.data.some((r) => r.id === focusId)) return;
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("focus");
+        next.delete("open");
+        return next;
+      },
+      { replace: true },
+    );
+    const found = list.data.find((r) => r.id === focusId);
+    if (!found) return;
+    if (params.has("open")) setDetail(found);
     setFlashId(focusId);
     document.getElementById(`ot-row-${focusId}`)?.scrollIntoView({ block: "center" });
   }, [focusId, list.data, list.isFetching]);
@@ -195,6 +206,24 @@ export function OvertimePage() {
     });
     if (!ok) return;
     await run(r.id, () => overtimeApi.restore(r.id), "복구했습니다. 휴가를 다시 적립했습니다.");
+  };
+
+  /** 결재받은 종이를 고쳤는지(출력하지 않았으면 출력할 필요가 없는지) 확인받고 알림을 지움 (휴가원과 같게) */
+  const clearNotice = async (r: OvertimeRequest) => {
+    const unprinted = needsPrint(r);
+    const ok = await confirm({
+      title: unprinted ? "출력하지 않아도 되는 신청서인가요?" : "결재받은 신청서를 수정했나요?",
+      message: `${docLabel(r)}\n\n${
+        unprinted
+          ? "출력할 필요가 없으면 '출력 안 함' 알림을 삭제합니다. 신청서와 적립은 그대로 남습니다.\n삭제한 뒤에 신청서를 수정하면 알림이 다시 나옵니다."
+          : "출력한 종이에 바뀐 내용을 고쳐 적었는지 확인하세요. 고쳤으면 알림을 삭제합니다.\n삭제한 뒤에 내용이 또 바뀌면 알림이 다시 나옵니다."
+      }\n내 알림에서만 사라지고, 다른 사람의 알림은 그대로 남습니다.`,
+      confirmLabel: "알림 삭제",
+      cancelLabel: "닫기",
+      danger: true,
+    });
+    if (!ok) return;
+    await run(r.id, () => overtimeApi.clearNotice(r.id, r.updatedAt), "알림을 삭제했습니다.");
   };
 
   /**
@@ -419,6 +448,7 @@ export function OvertimePage() {
           onEdit={() => openEditor(detail.kind, detail)}
           onCancel={() => void cancel(detail)}
           onRestore={() => void restore(detail)}
+          onClearNotice={() => void clearNotice(detail)}
           onSaveSubmittedOn={(date) =>
             run(detail.id, () => overtimeApi.changeSubmittedOn(detail.id, date, detail.updatedAt), "제출일을 수정했습니다.")
           }

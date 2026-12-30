@@ -272,13 +272,27 @@ export function daysHoursToMinutes(days: number, hours: number, dayMinutes: numb
   return Math.round(days * dayMinutes + hours * 60);
 }
 
+type PrintState = Pick<LeaveRequest, "status" | "lastPrintedAt" | "noticeClearedAt" | "updatedAt">;
+
+/** 알림을 삭제했고 그 뒤로 고치지 않음 */
+const noticeCleared = (r: PrintState) => r.noticeClearedAt !== null && r.updatedAt <= r.noticeClearedAt;
+
 /**
- * 출력한 뒤에 휴가원을 수정하거나 복구해서 출력한 종이(서명본)와 내용이 다를 수 있음 → 다시 출력해야 함.
+ * 출력한 뒤에 휴가원을 수정하거나 복구해서 출력한 종이(서명본)와 내용이 다를 수 있음 → 종이를 고쳐야 함.
+ * 다시 출력하거나 알림을 삭제하면(noticeClearedAt) 풀리고, 그 뒤에 또 고치면 다시 알림.
  * 공휴일·휴무일 변경에 따른 자동 재계산은 수정 일시를 바꾸지 않으므로 여기에 들지 않음
  * (양식의 숫자만 바뀐 경우는 LeaveRequest.printChanged 로 따로 알림)
  */
-export function needsReprint(r: Pick<LeaveRequest, "status" | "lastPrintedAt" | "updatedAt">): boolean {
-  return r.status === "active" && r.lastPrintedAt !== null && r.updatedAt > r.lastPrintedAt;
+export function needsReprint(r: PrintState): boolean {
+  return r.status === "active" && r.lastPrintedAt !== null && r.updatedAt > r.lastPrintedAt && !noticeCleared(r);
+}
+
+/**
+ * 아직 출력하지 않은 문서(휴가원·시간외근무 신청서)라 알릴지.
+ * 출력하거나 알림을 삭제하면(출력할 필요가 없는 문서) 풀리고, 삭제한 뒤에 고치면 다시 알림
+ */
+export function needsPrint(r: PrintState): boolean {
+  return r.status === "active" && r.lastPrintedAt === null && !noticeCleared(r);
 }
 
 /**

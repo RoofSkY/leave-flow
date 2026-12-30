@@ -165,6 +165,7 @@ export function SystemPage() {
         qc.invalidateQueries({ queryKey: qk.backups() }),
         qc.invalidateQueries({ queryKey: qk.system() }),
         qc.invalidateQueries({ queryKey: qk.auditLogs() }),
+        qc.invalidateQueries({ queryKey: qk.notices() }),
       ]);
       const nasError = qc.getQueryData<SystemInfo>(qk.system())?.lastBackupError;
       if (nasError) toast(`로컬에 백업했지만 ${nasError}`, "warning");

@@ -3,6 +3,7 @@ import {
   dayMinutesOf,
   formatLeaveMinutes,
   isDateString,
+  needsPrint,
   needsReprint,
   type LeaveRequest,
   type LeaveSaveResult,
@@ -106,6 +107,36 @@ export function LeaveDetailModal({
       cancelLabel: "닫기",
     });
     if (ok) await run("restore", "휴가원을 복구했습니다.");
+  };
+
+  // 결재받은 종이를 고쳤는지(출력하지 않았으면 출력할 필요가 없는지) 확인받고 알림을 지움 (서버와 같이 본인·관리자만)
+  const clearNotice = async (req: LeaveRequest) => {
+    const unprinted = needsPrint(req);
+    const ok = await confirm({
+      title: unprinted ? "출력하지 않아도 되는 휴가원인가요?" : "결재받은 휴가원을 수정했나요?",
+      message: `${req.employeeName}\n${periodsText(req)}\n\n${
+        unprinted
+          ? "출력할 필요가 없으면 '출력 안 함' 알림을 삭제합니다. 휴가원은 그대로 남습니다.\n삭제한 뒤에 휴가원을 수정하면 알림이 다시 나옵니다."
+          : "출력한 종이에 바뀐 내용을 고쳐 적었는지 확인하세요. 고쳤으면 알림을 삭제합니다.\n삭제한 뒤에 내용이 또 바뀌면 알림이 다시 나옵니다."
+      }\n내 알림에서만 사라지고, 다른 사람의 알림은 그대로 남습니다.`,
+      confirmLabel: "알림 삭제",
+      cancelLabel: "닫기",
+      danger: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const after = await api.post<LeaveRequest>(`/api/leave-requests/${requestId}/clear-notice`, {
+        baseUpdatedAt: req.updatedAt,
+      });
+      qc.setQueryData(qk.leaveRequest(requestId), after);
+      void invalidateLeaveData(qc);
+      toast("알림을 삭제했습니다.");
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const purge = async (req: LeaveRequest) => {
@@ -228,7 +259,6 @@ ${periodsText(req)}
                   {canManage && (
                     <Button
                       size="sm"
-                      variant="ghost"
                       onClick={() => setAppliedOn(r.appliedOn)}
                       disabled={busy}
                       title="휴가현황(잔여)은 제출일 기준으로 계산합니다. 항목·근무 일정은 바뀌지 않습니다."
@@ -248,19 +278,23 @@ ${periodsText(req)}
                   >
                     저장
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setAppliedOn(null)} disabled={busy}>
+                  <Button size="sm" onClick={() => setAppliedOn(null)} disabled={busy}>
                     취소
                   </Button>
                 </span>
               )}
             </dd>
             <dt>최근 출력</dt>
-            <dd>
+            <dd className="row wrap">
               {r.lastPrintedAt ? formatTimestamp(r.lastPrintedAt) : <span className="faint">출력 안 함</span>}
-              {(needsReprint(r) || r.printChanged) && (
+              {(needsPrint(r) || needsReprint(r) || r.printChanged) && (
                 <>
-                  {" "}
                   <ReprintBadge request={r} detail />
+                  {canManage && (
+                    <Button size="sm" onClick={() => clearNotice(r)} disabled={busy}>
+                      알림 삭제
+                    </Button>
+                  )}
                 </>
               )}
             </dd>

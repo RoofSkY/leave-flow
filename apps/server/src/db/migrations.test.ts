@@ -4,8 +4,69 @@ import path from "node:path";
 import { formatPeriod } from "@leave-flow/shared";
 import { describe, expect, it } from "vitest";
 import { getLeaveRequest } from "../services/queries.ts";
-import { insertEmployee, insertGrant, insertLeaveType } from "../testing.ts";
+import { adminMemberId, insertEmployee, insertGrant, insertLeaveType, insertMember } from "../testing.ts";
 import { execute, openDatabase, queryAll } from "./index.ts";
+
+describe("마이그레이션 v19 admin_notice_clears · v20 notice_clears_by_member", () => {
+  it("문서에 남아 있던 알림 삭제일시를 마지막으로 삭제한 계정의 기록으로 옮기고 열을 없앰", () => {
+    const file = path.join(mkdtempSync(path.join(os.tmpdir(), "leave-flow-migration-")), "leave-flow.db");
+    let db = openDatabase(file);
+    const hong = insertEmployee(db, { name: "홍길동" });
+    const admin = adminMemberId(db);
+    const member = insertMember(db, { loginId: "hong", employeeId: hong });
+    const [byAdmin, byHong] = ["2026-12-30 10:00:00", "2026-12-30 11:00:00"];
+    // v18 까지만 적용된 DB처럼 만든 뒤 다시 열어 v19·v20 을 적용
+    db.exec(`DROP TABLE leave_notice_clears; DROP TABLE overtime_notice_clears;
+      ALTER TABLE leave_requests ADD COLUMN notice_cleared_at TEXT;
+      ALTER TABLE overtime_requests ADD COLUMN notice_cleared_at TEXT;
+      DELETE FROM schema_migrations WHERE version >= 19;`);
+    const request = (clearedAt: string) =>
+      execute(
+        db,
+        `INSERT INTO leave_requests (employee_id, employee_name, department, applied_on, work_days, work_start, work_end,
+           notice_cleared_at, created_at, updated_at)
+         VALUES (?, '홍길동', '', '2026-12-01', '[1,2,3,4,5]', '10:00', '19:00', ?, '2026-12-01 09:00:00', '2026-12-01 09:00:00')`,
+        [hong, clearedAt],
+      ).lastInsertRowid;
+    const overtime = (clearedAt: string) =>
+      execute(
+        db,
+        `INSERT INTO overtime_requests (kind, category, notice_cleared_at, created_at, updated_at)
+         VALUES ('general', 'special_work', ?, '2026-12-01 09:00:00', '2026-12-01 09:00:00')`,
+        [clearedAt],
+      ).lastInsertRowid;
+    const leaves = [request(byAdmin), request(byHong)];
+    const overtimes = [overtime(byAdmin), overtime(byHong)];
+    const audit = (entity: string, id: number, memberId: number, at: string) =>
+      execute(
+        db,
+        "INSERT INTO audit_logs (at, ip, member_id, entity, entity_id, action, summary) VALUES (?, '', ?, ?, ?, 'clear_notice', '')",
+        [at, memberId, entity, id],
+      );
+    for (const [entity, ids] of [["leave_request", leaves], ["overtime_request", overtimes]] as const) {
+      audit(entity, ids[0]!, admin, byAdmin);
+      audit(entity, ids[1]!, admin, byAdmin); // 관리자가 먼저, 그 뒤에 직원이 삭제 → 마지막 것만 봄
+      audit(entity, ids[1]!, member, byHong);
+    }
+
+    db.close();
+    db = openDatabase(file);
+    try {
+      for (const [docs, clears, ids] of [
+        ["leave_requests", "leave_notice_clears", leaves],
+        ["overtime_requests", "overtime_notice_clears", overtimes],
+      ] as const) {
+        expect(queryAll(db, `SELECT member_id, request_id, cleared_at FROM ${clears} ORDER BY request_id`)).toEqual([
+          { member_id: admin, request_id: ids[0], cleared_at: byAdmin },
+          { member_id: member, request_id: ids[1], cleared_at: byHong },
+        ]);
+        expect(queryAll(db, `SELECT name FROM pragma_table_info('${docs}') WHERE name = 'notice_cleared_at'`)).toEqual([]);
+      }
+    } finally {
+      db.close();
+    }
+  });
+});
 
 describe("마이그레이션 v14 overtime_target_minutes_other", () => {
   it("신청서의 금일발생 열을 빼고 상세내용 기타를 허용, 대상자마다 1일 길이를 채움 (자료·외래 키 그대로)", () => {

@@ -3,12 +3,15 @@
 // 적립 종류: 신청서에서 대상자마다 고른 종류 (저장할 때 대상자마다 기록).
 import {
   LEAVE_STEP_MINUTES,
+  clearUnprintedInput,
   dayMinutesOf,
   editBaseInput,
   formatDotDate,
   formatLeaveMinutes,
   formatPeriod,
   leaveTypeAppliesTo,
+  needsPrint,
+  needsReprint,
   overtimeAwardInput,
   overtimeGeneralInput,
   overtimePrintInput,
@@ -27,7 +30,7 @@ import { execute, queryAll, queryOne, toNullableNum, toNum, transaction, type Db
 import { badRequest, conflict, notFound } from "../lib/errors.ts";
 import { parseInput } from "../lib/http.ts";
 import { writeAudit } from "./audit.ts";
-import { recordPrint } from "./print.ts";
+import { recordNoticeCleared, recordPrint } from "./print.ts";
 import { employeeTargetInfo, getEmployee, getLeaveType, getOvertimeRequest, overtimesFromRows } from "./queries.ts";
 import { overtimeApprovalRoles } from "./approvalRoles.ts";
 import { getFooterImage } from "./settings.ts";
@@ -322,6 +325,72 @@ export function printOvertime(ctx: AppContext, ip: string, id: number, body: unk
     );
     return overtimePrintData(ctx, after);
   });
+}
+
+/**
+ * 출력 안 함·출력한 뒤 바뀜 알림 삭제 (휴가원과 같음). 그 뒤에 또 고치면 다시 알림.
+ * memberId = 삭제하는 계정 (그 계정에서만 사라짐)
+ */
+export function clearOvertimeNotice(
+  ctx: AppContext,
+  ip: string,
+  memberId: number,
+  id: number,
+  body: unknown,
+): OvertimeRequest {
+  const { baseUpdatedAt } = parseInput(editBaseInput, body);
+  const db = ctx.db;
+  return transaction(db, () => {
+    const before = findOvertime(db, id);
+    if (baseUpdatedAt !== before.updatedAt) throw conflict(EDITED_BY_OTHER);
+    const notice = needsPrint(before) ? "출력 안 함" : needsReprint(before) ? "출력 후 수정됨" : null;
+    if (notice === null) return before;
+    saveNoticeCleared(db, ip, memberId, before, notice, ctx.now());
+    return findOvertime(db, id);
+  });
+}
+
+/** '출력 안 함' 알림 한 번에 삭제. 그사이 출력·수정·취소한 신청서는 건너뜀 */
+export function clearUnprintedOvertime(
+  ctx: AppContext,
+  ip: string,
+  memberId: number,
+  body: unknown,
+): { cleared: number } {
+  const seen = new Map(parseInput(clearUnprintedInput, body).docs.map((d) => [d.id, d.baseUpdatedAt]));
+  const db = ctx.db;
+  return transaction(db, () => {
+    const now = ctx.now();
+    const targets = listOvertime(db, { status: "active" }).filter((r) => needsPrint(r) && r.updatedAt === seen.get(r.id));
+    for (const r of targets) saveNoticeCleared(db, ip, memberId, r, "출력 안 함", now);
+    return { cleared: targets.length };
+  });
+}
+
+/** 알림을 삭제한 일시와 이력 */
+function saveNoticeCleared(
+  db: Db,
+  ip: string,
+  memberId: number,
+  r: OvertimeRequest,
+  notice: string,
+  now: string,
+): void {
+  recordNoticeCleared(db, "overtime", r.id, now, memberId);
+  writeAudit(
+    db,
+    ip,
+    {
+      entity: "overtime_request",
+      entityId: r.id,
+      employeeId: soleEmployeeId(r),
+      action: "clear_notice",
+      summary: `${describe(r)} '${notice}' 알림 삭제`,
+      // 출력 이력과 같이 대상이 여러 명이어도 직원 필터로 찾을 수 있게
+      after: { targets: r.targets.map((t) => ({ employeeId: t.employeeId })) },
+    },
+    now,
+  );
 }
 
 /* ---------- 내부 ---------- */

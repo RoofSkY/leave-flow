@@ -486,6 +486,12 @@ export const editBaseInput = z.object({
     .min(1, "수정을 시작한 시점 정보가 없습니다. 창을 닫고 다시 열어 주세요."),
 });
 
+/** '출력 안 함' 알림을 한 번에 지울 문서들. 화면에서 본 updatedAt 도 보내, 그사이 고친 문서는 지우지 않게 함 */
+export const clearUnprintedInput = z.object({
+  docs: z.array(editBaseInput.extend({ id: z.number().int().positive() })).min(1, "알림을 삭제할 문서가 없습니다."),
+});
+export type ClearUnprintedInput = z.infer<typeof clearUnprintedInput>;
+
 /** 휴가원 제출일만 수정 (항목·근무 일정은 그대로) */
 export const leaveAppliedOnInput = z.object({
   appliedOn: dateString,

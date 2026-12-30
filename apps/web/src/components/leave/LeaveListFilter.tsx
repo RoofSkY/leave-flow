@@ -46,7 +46,7 @@ export function printFiltersFromParams(params: URLSearchParams, allowed: readonl
  * 출력 후 수정됨 = 출력 뒤 이 문서를 고침, 출력 후 휴가현황 바뀜 = 그 밖의 까닭으로 양식 숫자만 바뀜 (휴가원만 printChanged)
  */
 export function printMatches(
-  r: Pick<LeaveRequest, "status" | "lastPrintedAt" | "updatedAt"> & { printChanged?: boolean },
+  r: Pick<LeaveRequest, "status" | "lastPrintedAt" | "noticeClearedAt" | "updatedAt"> & { printChanged?: boolean },
   filter: PrintFilter,
 ): boolean {
   const edited = needsReprint(r);
